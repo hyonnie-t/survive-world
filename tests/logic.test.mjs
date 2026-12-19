@@ -1,0 +1,179 @@
+// 판정 로직 테스트. 사용: node tests/logic.test.mjs
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import assert from 'node:assert';
+import { fileURLToPath } from 'node:url';
+
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8') + '\n' + fs.readFileSync(path.join(dir, 'logic.js'), 'utf8') + '\n;globalThis.X={Logic,NODES,DEATHS,EVENTS,ERAS,CARDS};', ctx);
+const { Logic, NODES, DEATHS, EVENTS, ERAS, CARDS } = ctx.X;
+const fresh = () => JSON.parse(JSON.stringify(Logic.newState())); // 저장·불러오기를 흉내 낸다
+const reload = st => JSON.parse(JSON.stringify(st));
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log('ok', name); };
+const alive = c => !(c.death && DEATHS[c.death].kind === 'slip');
+const forks = Object.entries(NODES).filter(([, x]) => x.choices);
+const trials = Object.entries(NODES).filter(([, x]) => x.trial);
+const F = '1a_fork1', slips = NODES[F].choices.filter(c => c.death).map(c => c.id);
+
+t('같은 학번·같은 노드면 순서가 같고, 섞어도 원본과 항목이 그대로다', () => {
+  const orig = NODES[F].choices.map(c => c.id).join();
+  const a = Logic.shuffled(NODES[F].choices, '20500' + F).map(c => c.id);
+  const b = Logic.shuffled(NODES[F].choices, '20500' + F).map(c => c.id);
+  assert.deepStrictEqual([...a], [...b]);
+  assert.strictEqual(NODES[F].choices.map(c => c.id).join(), orig);
+  assert.strictEqual([...a].sort().join(), orig.split(',').sort().join());
+});
+t('1번만 눌러서는 못 건넌다(학생 100명)', () => {
+  let hit = 0, tot = 0, base = 0;
+  for (let s = 0; s < 100; s++) forks.forEach(([id, f]) => {
+    const open = f.choices.filter(c => !c.need);
+    tot++; if (alive(Logic.shuffled(f.choices, '205' + String(s).padStart(2, '0') + id).filter(c => !c.need)[0])) hit++;
+    base += open.filter(alive).length / open.length;
+  });
+  assert.ok(Math.abs(hit / tot - base / tot) < 0.1, `${hit / tot} / ${base / tot}`);
+});
+t('학생마다 순서가 다르다', () => {
+  const order = sid => forks.map(([id, f]) => Logic.shuffled(f.choices, sid + id).map(c => c.id).join()).join('|');
+  assert.notStrictEqual(order('20500'), order('20501'));
+});
+t('어긋난 죽음: 등불이 꺼지고 같은 갈림길에 남는다. 다시 못 고르고 새로고침해도 그대로다', () => {
+  let st = fresh(); st.node = F;
+  assert.strictEqual(Logic.choose(st, F, NODES[F], 'beg', DEATHS, '1A').type, 'slip');
+  st = reload(st);
+  assert.strictEqual(st.lamps, 2); assert.strictEqual(st.node, F); assert.strictEqual(st.pendingDeath, 'd_confu');
+  assert.ok(st.dex.includes('d_confu')); assert.strictEqual(st.path.length, 0);
+  assert.strictEqual(Logic.choose(st, F, NODES[F], 'beg', DEATHS, '1A').type, 'blocked'); assert.strictEqual(st.lamps, 2);
+});
+t('같은 갈림길을 다시 지나도 지나온 길이 불어나지 않는다', () => {
+  let st = fresh(); st.node = F;
+  Logic.choose(st, F, NODES[F], 'rise', DEATHS, '1A');
+  st = reload(st); st.node = F;
+  Logic.choose(st, F, NODES[F], 'hide', DEATHS, '1A');
+  assert.strictEqual(st.path.length, 1); assert.strictEqual(st.path[0].pick, 'hide');
+});
+t('역사 속 죽음: 등불은 그대로, 도감에 들어가고 건너간다', () => {
+  const st = fresh(); st.node = '4a_fork2';
+  assert.strictEqual(Logic.choose(st, '4a_fork2', NODES['4a_fork2'], 'truth', DEATHS, '4A').type, 'memory');
+  assert.strictEqual(st.lamps, 3); assert.ok(st.dex.includes('m_trench')); assert.strictEqual(st.node, 'END'); assert.strictEqual(st.path.length, 1);
+});
+t('둘러보기: 2곳까지만, 같은 곳은 다시 못 간다', () => {
+  const st = fresh(), lk = NODES['1a_look'];
+  assert.ok(Logic.visit(st, '1a_look', lk, 'law')); assert.ok(!Logic.visit(st, '1a_look', lk, 'law'));
+  assert.ok(Logic.visit(st, '1a_look', lk, 'unify')); assert.ok(!Logic.visit(st, '1a_look', lk, 'wall'));
+});
+t('[한국사판 막힘] 모든 심판: 어떤 두 곳을 골라도 되돌아가지 않고 통과할 수 있다', () => {
+  assert.strictEqual(trials.length, 4);
+  trials.forEach(([id, tn]) => {
+    const lk = NODES[tn.rewind], sp = lk.look.spots;
+    for (let i = 0; i < sp.length; i++) for (let j = i + 1; j < sp.length; j++) {
+      const st = fresh(); [i, j].forEach(k => Logic.visit(st, tn.rewind, lk, sp[k].id));
+      const good = tn.ok.find(c => st.cards.includes(c));
+      assert.ok(good, id); assert.strictEqual(Logic.trialCard(st, id, tn, good).type, 'pass');
+    }
+  });
+});
+t('심판: 틀린 카드는 등불 꺼짐·다시 못 냄, 안 가진 카드는 막힘', () => {
+  const st = fresh(), tn = NODES['1a_trial']; st.cards = ['c_unify', 'c_law'];
+  assert.strictEqual(Logic.trialCard(st, '1a_trial', tn, 'c_wall').type, 'blocked');
+  assert.strictEqual(Logic.trialCard(st, '1a_trial', tn, 'c_unify').type, 'ask'); assert.strictEqual(st.lamps, 2);
+  assert.strictEqual(Logic.trialCard(st, '1a_trial', tn, 'c_unify').type, 'blocked'); assert.strictEqual(st.lamps, 2);
+});
+t('🔑 길: 사료가 없으면 막히고, 있으면 건너가며 기록이 남는다', () => {
+  const keyed = forks.filter(([, f]) => f.choices.some(c => c.need));
+  assert.strictEqual(keyed.length, 4);
+  keyed.forEach(([id, f]) => {
+    const c = f.choices.find(x => x.need), st = fresh(); st.node = id;
+    assert.strictEqual(Logic.choose(st, id, f, c.id, DEATHS, '1B').type, 'blocked');
+    assert.strictEqual(st.lamps, 3); assert.strictEqual(st.path.length, 0);
+    st.cards.push(c.need);
+    Logic.choose(st, id, f, c.id, DEATHS, '1B');
+    assert.strictEqual(st.path.length, 1); assert.deepStrictEqual([...st.keys], [id]);
+  });
+});
+t('유품: 바로 다음 시대에서만, 한 번만 쓴다', () => {
+  const st = fresh(); Logic.leaveRelic(st, 1, 'c_law', '시험 문장');
+  assert.strictEqual(Logic.relicFor(st, 1), null); assert.ok(Logic.relicFor(st, 2)); assert.strictEqual(Logic.relicFor(st, 3), null);
+  const f = NODES['2a_fork1'], gone = Logic.relicPath(st, 2, '2a_fork1', f, DEATHS);
+  assert.strictEqual(gone, 'plague'); assert.strictEqual(st.lamps, 3); assert.strictEqual(st.dex.length, 0);
+  assert.strictEqual(Logic.choose(st, '2a_fork1', f, 'plague', DEATHS, '2A').type, 'blocked');
+  assert.strictEqual(Logic.relicFor(st, 2), null); assert.strictEqual(Logic.relicPath(st, 2, '2a_fork2', NODES['2a_fork2'], DEATHS), null);
+  st.lamps = 0; assert.strictEqual(Logic.relicLamp(st, 2), null); assert.strictEqual(st.lamps, 0);
+});
+t('유품: 안 꺼낸 채 등불이 다 꺼지면 하나를 켠다(새로고침해도 두 번은 안 된다)', () => {
+  let st = fresh(); Logic.leaveRelic(st, 1, 'c_law', '');
+  assert.strictEqual(Logic.relicLamp(st, 2), null); // 등불이 남아 있으면 그대로
+  st.lamps = 0; assert.ok(Logic.relicLamp(st, 2)); assert.strictEqual(st.lamps, 1);
+  st = reload(st); st.lamps = 0; assert.strictEqual(Logic.relicLamp(st, 2), null);
+});
+t('구출: 같은 반 다른 학생만, 등불 1개와 못 본 카드 1장', () => {
+  assert.ok(!Logic.rescueCheck('20500', '20500').ok); assert.ok(!Logic.rescueCheck('20500', '20600').ok);
+  assert.ok(!Logic.rescueCheck('20500', '123').ok); assert.ok(Logic.rescueCheck('20500', '20501').ok);
+  const st = fresh(); st.lamps = 0; st.cards = ['c_law'];
+  const c = Logic.rescue(st, '20501', '1a_look', NODES['1a_look']);
+  assert.strictEqual(st.lamps, 1); assert.ok(c && c !== 'c_law' && st.cards.includes(c));
+});
+t('사건 처음부터: 등불 3개, 그 사건 기록만 지워진다', () => {
+  const st = fresh(); st.lamps = 0; st.cards = ['c_law', 'c_camel']; st.dead[F] = ['beg']; st.dead['1b_fork1'] = ['hun'];
+  Logic.restartEvent(st, '1A', EVENTS['1A'], NODES);
+  assert.strictEqual(st.lamps, 3); assert.strictEqual(st.node, '1a_open');
+  assert.ok(!st.dead[F]); assert.ok(st.dead['1b_fork1']); assert.ok(st.cards.includes('c_camel')); assert.ok(!st.cards.includes('c_law'));
+});
+t('귓속말: 등불이 하나 남고 어긋난 길이 남았을 때만', () => {
+  const st = fresh(); st.node = F;
+  assert.strictEqual(Logic.showWhisper(st, F, NODES[F], DEATHS), false);
+  st.lamps = 1; assert.strictEqual(Logic.showWhisper(st, F, NODES[F], DEATHS), true);
+  slips.forEach(id => Logic.choose(st, F, NODES[F], id, DEATHS, '1A')); st.lamps = 1;
+  assert.strictEqual(Logic.showWhisper(st, F, NODES[F], DEATHS), false);
+});
+t('사건 처음부터: 그 사건에서 쓴 유품만 돌려받고 🔑·지나온 길도 지운다', () => {
+  const st = fresh(), f = NODES['2a_fork1'];
+  Logic.leaveRelic(st, 1, 'c_law', '문장'); st.path = [{ node: '1a_fork1' }];
+  Logic.relicPath(st, 2, '2a_fork1', f, DEATHS);
+  const k = f.choices.find(c => c.need); st.cards.push(k.need); Logic.choose(st, '2a_fork1', f, k.id, DEATHS, '2A');
+  assert.strictEqual(st.keys.length, 1);
+  const other = reload(st); Logic.restartEvent(other, '2B', EVENTS['2B'], NODES); assert.strictEqual(other.relicUsed[2], 'path');
+  Logic.restartEvent(st, '2A', EVENTS['2A'], NODES);
+  assert.ok(Logic.relicFor(st, 2)); assert.strictEqual(st.keys.length, 0); assert.deepStrictEqual(st.path.map(p => p.node), ['1a_fork1']);
+  st.node = '2a_fork1'; st.lamps = 0; Logic.relicLamp(st, 2); Logic.restartEvent(st, '2A', EVENTS['2A'], NODES);
+  assert.ok(Logic.relicFor(st, 2));
+});
+t('자유 탐험: 등불이 줄지 않고 지나온 길도 안 바뀐다', () => {
+  const st = fresh(); st.explore = true; st.node = F;
+  Logic.choose(st, F, NODES[F], 'beg', DEATHS, '1A'); Logic.choose(st, F, NODES[F], 'rise', DEATHS, '1A');
+  assert.strictEqual(st.lamps, 3); assert.strictEqual(st.path.length, 0);
+});
+t('길이 조절: mode 1은 시대당 사건 1개, mode 2는 2개, 끝은 늘 유품', () => {
+  ERAS.forEach(e => [1, 2].forEach(m => {
+    const f = Logic.flowOf(e, EVENTS, m);
+    assert.strictEqual(f.filter(x => typeof x === 'string').length, m, e.name); assert.ok(f[f.length - 1].relic);
+  }));
+});
+t('무작위 학생 300명: 늘 끝까지 건너고, 시대마다 유품으로 남길 사료가 있다', () => {
+  let r = 7; const rnd = k => { r = (r * 48271) % 2147483647; return Math.floor(r / 1000) % k; };
+  for (let s = 0; s < 300; s++) {
+    const st = fresh();
+    ERAS.forEach(e => {
+      st.lamps = 3;
+      Logic.flowOf(e, EVENTS, 1 + s % 2).filter(x => typeof x === 'string').forEach(eid => {
+        st.node = EVENTS[eid].start; let guard = 0;
+        while (st.node !== 'END') {
+          assert.ok(++guard < 60, eid + ' 끝나지 않음');
+          const id = st.node, x = NODES[id];
+          if (st.lamps <= 0 && !Logic.relicLamp(st, e.id)) Logic.rescue(st, '20501', null, null);
+          if (x.look) { while (Logic.lookLimit(st, id, x) > (st.visited[id] || []).length && x.look.spots.some(p => Logic.visit(st, id, x, p.id) )) { if (rnd(2)) x.look.spots.reverse(); } st.node = x.next; }
+          else if (x.choices) { if (rnd(4) === 0) Logic.relicPath(st, e.id, id, x, DEATHS); Logic.choose(st, id, x, x.choices[rnd(x.choices.length)].id, DEATHS, eid); }
+          else if (x.trial) { const mine = NODES[x.rewind].look.spots.map(p => p.card).filter(c => st.cards.includes(c)); Logic.trialCard(st, id, x, mine[rnd(mine.length)]); }
+          else st.node = x.next;
+        }
+      });
+      const pool = st.cards.filter(c => CARDS[c]); assert.ok(pool.length >= 2);
+      Logic.leaveRelic(st, e.id, pool[pool.length - 1], '문장');
+    });
+    assert.strictEqual(Object.keys(st.relics).length, 4);
+  }
+});
+console.log('통과 ' + n + '건');
