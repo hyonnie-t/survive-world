@@ -525,6 +525,8 @@ function renderTrial(id, n) {
     body.appendChild(b);
   });
   if (!mine.some(c => n.ok.includes(c))) body.appendChild(panelButton(mine.length + 1, n.fallback.t, "", () => trialNone(n), "none"));
+  /* 미리보기에서 둘러보기를 건너뛰면 낼 사료가 없어 맴돈다. 여기서도 넘어갈 수 있게 한다 */
+  $("panelNext").hidden = !skip(); $("panelNext").textContent = "다음으로 →"; $("panelNext").onclick = () => goNode(n.next);
   $("panelReply").hidden = true;
   renderWords(mine.map(c => CARDS[c].text).join(" "));
   revealPanel();
