@@ -212,6 +212,7 @@ function enterEra() {
   S.mode = st.mode || S.urlMode;
   save();
   $("eraCard").style.setProperty("--era", era.color);
+  $("eraArt").src = "scenes/era" + era.id + ".webp";
   $("eraNo").textContent = era.id + " / " + ERAS.length + " 번째 시대 · 교과서 " + era.pages + "쪽";
   $("eraTitle").textContent = era.name;
   $("eraSpan").textContent = era.span;

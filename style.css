@@ -90,6 +90,14 @@ textarea{line-height:1.6;resize:vertical}
 .era-relic p:last-child{margin:0}
 .locked{background:var(--wash);padding:var(--space-2) var(--space-3);border-radius:var(--r1)}
 
+/* 분위기 그림(시대 카드·유품·엔딩): 카드 위쪽에 여백 없이 붙인다. 장식이라 alt는 비운다 */
+.era-card,.card:has(>.art){overflow:hidden}
+.art{margin:calc(var(--space-3)*-1) calc(var(--space-3)*-1) var(--space-3);aspect-ratio:2/1;background:var(--night-2)}
+.era-card .art{margin:calc(var(--space-4)*-1) calc(var(--space-4)*-1) var(--space-3)}
+.art img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+.art-relic{aspect-ratio:5/2}
+@media (min-width:768px){.art{margin:calc(var(--space-4)*-1) calc(var(--space-4)*-1) var(--space-3);aspect-ratio:5/2}.art-end{aspect-ratio:3/1}}
+
 /* 이야기 칸 */
 .play{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
 .stage{background:var(--page);border-radius:var(--r2);padding:var(--space-3);cursor:pointer;overflow:hidden}

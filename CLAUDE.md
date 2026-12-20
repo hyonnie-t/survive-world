@@ -5,7 +5,7 @@
 설계안: `클로드작업\산출물\수업평가\2026-12-19_세계사살아남기\`. 교사용 안내·사실표: 학교업무 폴더 «세계사 살아남기»의 `01_교사용_안내.md`.
 
 ## 구조
-- `data.js` 이야기 전부(`SOURCES` 근거 / `CARDS` / `DEATHS` / `EVENTS` / `NODES` / `ERAS` / `GLOSSARY`), `logic.js` 판정(DOM 없음), `app.js` 화면, `scenes/` 분위기 그림(사건 배경 8, 인물 11. 사료 자리에는 쓰지 않는다).
+- `data.js` 이야기 전부(`SOURCES` 근거 / `CARDS` / `DEATHS` / `EVENTS` / `NODES` / `ERAS` / `GLOSSARY`), `logic.js` 판정(DOM 없음), `app.js` 화면, `scenes/` 분위기 그림(사건 배경 8, 인물 11, 시대 카드 `era1~4`, 유품 `relic`, 엔딩 `ending`. 사료 자리에는 쓰지 않는다).
 - 활동 id `CONFIG.GAME_NAME` = `총복습_세계사살아남기` (포털 커리큘럼 id와 글자까지 같아야 한다).
 - 저장 키 `survive_world_v1:<GAME_NAME>:<학번>`, 효과음 `survive_world_sound`. 한국사판과 겹치지 않게 둔다(출처: 효니 요청 2026-12-19).
 - 주소: `?mode=1|2`(시대마다 사건 1개|2개, 기본 2. 시대를 새로 시작할 때 지금 주소를 따른다) / `?upto=N` / `?write=0` / `?preview=1`.
