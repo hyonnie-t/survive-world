@@ -287,8 +287,8 @@ function goNode(id) {
   if (!G.explore && G.lamps <= 0) {
     const rl = Logic.relicLamp(G, curEra().id);
     if (!rl) { showRescue(id); return; }
-    save(); clearPanel(); show("sPlay"); Sound.play("rescue"); pulseLamps();
-    playLines([[null, "지난 생에 남긴 유품 «" + CARDS[rl.card].title + "»이 빛나더니, 꺼진 등불 하나가 다시 켜졌다.", _c]], () => goNode(id));
+    save(); clearPanel(); show("sPlay"); if (!quietEvent()) Sound.play("rescue"); pulseLamps();
+    playLines([[null, "지난 생에 남긴 유품 «" + CARDS[rl.card].title + "»" + (hasBatchim(CARDS[rl.card].title) ? "이" : "가") + " 빛나더니, 꺼진 등불 하나가 다시 켜졌다.", _c]], () => goNode(id));
     return;
   }
   if (id === "END") { showReal(); return; }
@@ -556,7 +556,7 @@ function showRescue(id) {
   $("rescueWhere").textContent = ev.year + " «" + ev.title + "»" + (n.q ? " — " + n.q : "");
   const dead = (G.dead[id] || []);
   const ul = $("rescueChoices"); ul.innerHTML = "";
-  (n.choices || []).forEach(c => { if (!dead.includes(c.id)) ul.appendChild(el("li", "", c.t)); });
+  (n.choices || []).forEach(c => { if (!dead.includes(c.id) && !(c.need && !G.cards.includes(c.need))) ul.appendChild(el("li", "", c.t)); });
   $("rescueErr").textContent = ""; $("friendSid").value = "";
   show("sRescue");
 }
@@ -575,7 +575,7 @@ function doRescue() {
   beginEvent(curEventId());
   if (card) showCard(card);
   goNode(G.node);
-  Sound.play("rescue");
+  if (!quietEvent()) Sound.play("rescue");
   pulseLamps();
 }
 function doRestart() {
