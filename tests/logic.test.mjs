@@ -176,4 +176,9 @@ t('무작위 학생 300명: 늘 끝까지 건너고, 시대마다 유품으로 �
     assert.strictEqual(Object.keys(st.relics).length, 4);
   }
 });
+t('담담한 사건: 화면 코드의 모든 효과음 재생이 검사를 거친다', () => {
+  const plays = fs.readFileSync(path.join(dir, 'app.js'), 'utf8').split('\n').filter(l => l.includes('Sound.play('));
+  assert.ok(plays.length >= 6);
+  plays.forEach(l => assert.ok(/if \(!(quietEvent\(\)|calm)\) Sound\.play\(/.test(l), l.trim()));
+});
 console.log('통과 ' + n + '건');
