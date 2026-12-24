@@ -96,7 +96,7 @@ const Logic = (() => {
     return r;
   }
 
-  /* 등불이 하나 남았고 이 갈림길에 어긋난 길이 남아 있을 때 귓속말이 들린다(갈림길마다 어긋난 길이 하나라 죽은 뒤에는 쓸모가 없다) */
+  /* 등불이 하나 남았고 이 갈림길에 어긋난 길이 남아 있을 때 귓속말이 들린다(느린 학생 돕기) */
   function showWhisper(st, nodeId, node, deaths) {
     const dead = st.dead[nodeId] || [];
     if (st.explore || st.lamps !== 1 || !node.whisper) return false;
