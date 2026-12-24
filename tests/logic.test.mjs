@@ -107,6 +107,13 @@ t('유품: 바로 다음 시대에서만, 한 번만 쓴다', () => {
   assert.strictEqual(Logic.relicFor(st, 2), null); assert.strictEqual(Logic.relicPath(st, 2, '2a_fork2', NODES['2a_fork2'], DEATHS), null);
   st.lamps = 0; assert.strictEqual(Logic.relicLamp(st, 2), null); assert.strictEqual(st.lamps, 0);
 });
+t('차시 주소: all 날짜 전에는 upto까지, 그날 0시부터는 모두 열린다', () => {
+  const d = (...a) => new Date(...a), a = '2027-01-05';
+  assert.strictEqual(Logic.uptoOn('2', a, d(2026, 11, 29, 9)), 2); assert.strictEqual(Logic.uptoOn('2', a, d(2027, 0, 4, 23, 59)), 2);
+  assert.strictEqual(Logic.uptoOn('2', a, d(2027, 0, 5, 0, 0)), 4); assert.strictEqual(Logic.uptoOn('2', a, d(2027, 1, 1)), 4);
+  [null, '', '1-5', 'abc'].forEach(x => assert.strictEqual(Logic.uptoOn('2', x, d(2027, 5, 1)), 2));
+  assert.strictEqual(Logic.uptoOn(null, null, d()), 4); assert.strictEqual(Logic.uptoOn('9', null, d()), 4); assert.strictEqual(Logic.uptoOn('-1', null, d()), 1);
+});
 t('힌트: 근거 내기 물음 36개 모두에서 맞는 사료는 안 지우고, 한 번만 쓴다', () => {
   Object.entries(NODES).filter(([, n]) => n.ok).forEach(([id, base]) => [0, 1, 2].forEach(i => {
     const n = Logic.askNode(base, id, ASKS, i), look = NODES[n.rewind], all = look.look.spots.map(s => s.card), era = EVENTS[Object.keys(EVENTS).find(e => EVENTS[e].start.split('_')[0] === id.split('_')[0])].era;
