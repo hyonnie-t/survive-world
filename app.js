@@ -431,7 +431,7 @@ function renderLook(id, n, stay) {
   const limit = Logic.lookLimit(G, id, n), v = G.visited[id] || [];
   const left = limit - v.length;
   $("panelQ").textContent = "어디를 들러 볼까?";
-  $("panelNote").textContent = left > 0 ? left + "곳 더 들를 수 있어." : "다 둘러봤어. 들른 곳을 누르면 다시 읽을 수 있어.";
+  $("panelNote").textContent = left > 0 ? left + "곳만 들르면 돼. 궁금한 곳부터 가 봐. 못 본 곳은 나중에 필요하면 더 볼 수 있어." : "다 둘러봤어. 들른 곳을 누르면 다시 읽을 수 있어.";
   const body = $("panelBody"); body.innerHTML = "";
   let opened = null;
   Logic.shuffled(n.look.spots, S.sid + id).forEach((s, i) => {
@@ -502,7 +502,7 @@ function renderFork(id, n, relicSaid) {
   });
   const rl = Logic.relicFor(G, curEra().id);
   if (rl && n.choices.some(c => c.death && DEATHS[c.death].kind === "slip" && !dead.includes(c.id))) {
-    const b = el("button", "relic-btn", "🎁 유품 꺼내기 — 어긋난 길 하나 지우기 (이번 시대에 한 번)"); b.type = "button";
+    const b = el("button", "relic-btn", "🎁 힌트 쓰기: 유품으로 틀린 길 하나 지우기 (이번 시대에 한 번)"); b.type = "button";
     b.addEventListener("click", () => useRelic(id, n));
     body.appendChild(b);
   }
@@ -518,7 +518,7 @@ function useRelic(id, n) {
   const why = DEATHS[n.choices.find(c => c.id === gone).death].why.split(". ")[0].replace(/[.]$/, "") + "."; // 왜 어긋난 길인지 첫 문장
   save();
   if (!quietEvent()) Sound.play("pass");
-  renderFork(id, n, "🎁 유품 «" + CARDS[rl.card].title + "» 덕분에 어긋난 길 하나가 지워졌어. " + why);
+  renderFork(id, n, "🎁 유품 «" + CARDS[rl.card].title + "» 덕분에 틀린 길 하나가 지워졌어. " + why);
 }
 function pickChoice(id, n, cid) {
   const r = Logic.choose(G, id, n, cid, DEATHS, curEventId());
@@ -682,8 +682,9 @@ function renderRelic() {
   const mine = eraCards(era.id), kept = st.relics[era.id] || {};
   S.relicPick = mine.includes(kept.card) ? kept.card : "";
   $("rlEra").textContent = era.name + "을 건넜어".replace("을", hasBatchim(era.name) ? "을" : "를");
-  $("rlGuide").textContent = last ? "교실로 가져갈 사료 하나를 골라 줘." : "다음 생으로 하나만 가져갈 수 있어. 다음 시대에서 어긋난 길 하나를 지우거나, 등불이 다 꺼졌을 때 하나를 켜 줘.";
-  $("rlLabel").textContent = era.relicQ;
+  $("rlGuide").textContent = last ? "교실로 가져갈 사료 하나를 골라 줘. 정답은 없어. 제일 기억에 남는 걸로 골라." : "정답은 없어. 어느 사료를 골라도 도와주는 힘은 똑같으니까, 제일 기억에 남는 걸로 골라.";
+  $("rlHelp").hidden = last;
+  $("rlLabel").textContent = "② " + era.relicQ;
   $("rlNote").textContent = last ? "교실의 너에게 남기는 쪽지야. 마지막 화면에 다시 나와." : "다음 생의 너에게 남기는 쪽지야. 쓴 문장은 다음 시대 첫 화면에 다시 나와.";
   const box = $("rlCards"); box.innerHTML = "";
   mine.forEach((c, i) => {

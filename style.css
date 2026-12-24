@@ -95,7 +95,7 @@ textarea{line-height:1.6;resize:vertical}
 .art{margin:calc(var(--space-3)*-1) calc(var(--space-3)*-1) var(--space-3);aspect-ratio:2/1;background:var(--night-2)}
 .era-card .art{margin:calc(var(--space-4)*-1) calc(var(--space-4)*-1) var(--space-3)}
 .art img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
-.art-relic{aspect-ratio:5/2}
+.art-relic{aspect-ratio:10/3}
 @media (min-width:768px){.art{margin:calc(var(--space-4)*-1) calc(var(--space-4)*-1) var(--space-3);aspect-ratio:5/2}.art-end{aspect-ratio:3/1}}
 
 /* 이야기 칸 */
