@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8') + '\n' + fs.readFileSync(path.join(dir, 'logic.js'), 'utf8') + '\n;globalThis.X={Logic,NODES,DEATHS,EVENTS,ERAS,CARDS};', ctx);
-const { Logic, NODES, DEATHS, EVENTS, ERAS, CARDS } = ctx.X;
+vm.runInContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8') + '\n' + fs.readFileSync(path.join(dir, 'logic.js'), 'utf8') + '\n;globalThis.X={Logic,NODES,DEATHS,EVENTS,ERAS,CARDS,ASKS};', ctx);
+const { Logic, NODES, DEATHS, EVENTS, ERAS, CARDS, ASKS } = ctx.X;
 const fresh = () => JSON.parse(JSON.stringify(Logic.newState())); // 저장·불러오기를 흉내 낸다
 const reload = st => JSON.parse(JSON.stringify(st));
 let n = 0;
@@ -65,16 +65,20 @@ t('둘러보기: 2곳까지만, 같은 곳은 다시 못 간다', () => {
   assert.ok(Logic.visit(st, '1a_look', lk, 'law')); assert.ok(!Logic.visit(st, '1a_look', lk, 'law'));
   assert.ok(Logic.visit(st, '1a_look', lk, 'unify')); assert.ok(!Logic.visit(st, '1a_look', lk, 'wall'));
 });
-t('[한국사판 막힘] 모든 심판: 어떤 두 곳을 골라도 되돌아가지 않고 통과할 수 있다', () => {
-  assert.strictEqual(trials.length, 4);
-  trials.forEach(([id, tn]) => {
-    const lk = NODES[tn.rewind], sp = lk.look.spots;
-    for (let i = 0; i < sp.length; i++) for (let j = i + 1; j < sp.length; j++) {
-      const st = fresh(); [i, j].forEach(k => Logic.visit(st, tn.rewind, lk, sp[k].id));
-      const good = tn.ok.find(c => st.cards.includes(c));
-      assert.ok(good, id); assert.strictEqual(Logic.trialCard(st, id, tn, good).type, 'pass');
+t('모든 심판의 모든 물음: 어떤 두 곳을 골랐든 통과하거나, 한 곳만 더 보고 통과한다(등불은 그대로)', () => {
+  assert.strictEqual(trials.length, 12);
+  trials.forEach(([id, tn]) => [0, 1, 2].forEach(k => {
+    const x = Logic.askNode(tn, id, ASKS, k), lk = NODES[tn.rewind], sp = lk.look.spots;
+    assert.strictEqual(x.ok.length, 1);
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+      const st = fresh(); [i, j].forEach(q => assert.ok(Logic.visit(st, tn.rewind, lk, sp[q].id)));
+      if (!st.cards.includes(x.ok[0])) {
+        assert.strictEqual(Logic.trialNoEvidence(st, x).next, tn.rewind);
+        assert.ok(Logic.visit(st, tn.rewind, lk, sp[3 - i - j].id), id);
+      }
+      assert.strictEqual(Logic.trialCard(st, id, x, x.ok[0]).type, 'pass'); assert.strictEqual(st.lamps, 3);
     }
-  });
+  }));
 });
 t('심판: 틀린 카드는 등불 꺼짐·다시 못 냄, 안 가진 카드는 막힘', () => {
   const st = fresh(), tn = NODES['1a_trial']; st.cards = ['c_unify', 'c_law'];
@@ -84,7 +88,7 @@ t('심판: 틀린 카드는 등불 꺼짐·다시 못 냄, 안 가진 카드는 
 });
 t('🔑 길: 사료가 없으면 막히고, 있으면 건너가며 기록이 남는다', () => {
   const keyed = forks.filter(([, f]) => f.choices.some(c => c.need));
-  assert.strictEqual(keyed.length, 4);
+  assert.strictEqual(keyed.length, 8);
   keyed.forEach(([id, f]) => {
     const c = f.choices.find(x => x.need), st = fresh(); st.node = id;
     assert.strictEqual(Logic.choose(st, id, f, c.id, DEATHS, '1B').type, 'blocked');
@@ -146,11 +150,60 @@ t('자유 탐험: 등불이 줄지 않고 지나온 길도 안 바뀐다', () =>
   Logic.choose(st, F, NODES[F], 'beg', DEATHS, '1A'); Logic.choose(st, F, NODES[F], 'rise', DEATHS, '1A');
   assert.strictEqual(st.lamps, 3); assert.strictEqual(st.path.length, 0);
 });
-t('길이 조절: mode 1은 시대당 사건 1개, mode 2는 2개, 끝은 늘 유품', () => {
-  ERAS.forEach(e => [1, 2].forEach(m => {
-    const f = Logic.flowOf(e, EVENTS, m);
+t('길이 조절: mode 1·2·3은 시대당 사건 1·2·3개, 끝은 늘 유품', () => {
+  ERAS.forEach(e => [1, 2, 3].forEach(m => {
+    const f = Logic.flowOf(e, EVENTS, m, '20401#0');
     assert.strictEqual(f.filter(x => typeof x === 'string').length, m, e.name); assert.ok(f[f.length - 1].relic);
   }));
+});
+const sids = []; for (let b = 1; b <= 4; b++) for (let i = 1; i <= 28; i++) sids.push('2' + String(b).padStart(2, '0') + String(i).padStart(2, '0'));
+t('사건 뽑기: mode 1은 반마다 세 사건이 모두 나오고, mode 2는 «기본»이 늘 있고 나머지 둘이 갈린다', () => {
+  ERAS.forEach(e => {
+    for (let b = 1; b <= 4; b++) {
+      const one = {}, two = {};
+      sids.filter(s => s[2] === String(b)).forEach(s => {
+        const a = Logic.flowOf(e, EVENTS, 1, s + '#0')[0]; one[a] = (one[a] || 0) + 1;
+        const f = Logic.flowOf(e, EVENTS, 2, s + '#0').filter(x => typeof x === 'string');
+        assert.strictEqual(f.filter(x => EVENTS[x].tier === '기본').length, 1);
+        const x = f.find(y => EVENTS[y].tier !== '기본'); two[x] = (two[x] || 0) + 1;
+      });
+      assert.ok(Object.keys(one).length === 3 && Math.min(...Object.values(one)) >= 3, e.name + b + JSON.stringify(one));
+      assert.ok(Object.keys(two).length === 2 && Math.min(...Object.values(two)) >= 5, e.name + b + JSON.stringify(two));
+    }
+  });
+});
+t('하던 시대의 사건 순서: 옛 저장본은 옛 순서, 새로 시작한 시대는 저장한 순서 그대로', () => {
+  const ids = f => f.map(x => x.relic ? 'R' : x).join();
+  const old = fresh(); old.stepIdx = 1; delete old.flow;
+  assert.strictEqual(ids(Logic.savedFlow(old, ERAS[0], EVENTS, 2)), '1A,1B,R');
+  assert.strictEqual(ids(Logic.savedFlow(old, ERAS[1], EVENTS, 1)), '2B,R');
+  const st = fresh(); Logic.fixFlow(st, ERAS[1], EVENTS, 2, '20401#0');
+  assert.strictEqual(ids(Logic.savedFlow(reload(st), ERAS[1], EVENTS, 3)), st.flow.ids.join() + ',R');
+});
+t('바뀌는 상황: 같은 판이면 늘 같은 물음, 다음 판이면 달라지고, 세 물음이 고르게 나온다', () => {
+  let changed = 0, all = 0;
+  Object.keys(ASKS).forEach(id => {
+    const cnt = [0, 0, 0];
+    sids.forEach(s => {
+      const st = fresh(), i = Logic.pickAsk(st, id, ASKS, s + '#0'); cnt[i]++;
+      assert.strictEqual(Logic.pickAsk(reload(st), id, ASKS, 'zz'), i); // 저장된 물음이 우선
+      assert.strictEqual(Logic.pickAsk(fresh(), id, ASKS, s + '#0'), i);
+      all++; if (Logic.pickAsk(fresh(), id, ASKS, s + '#1') !== i) changed++;
+    });
+    assert.ok(Math.min(...cnt) > sids.length * 0.2, id + ' ' + cnt);
+  });
+  assert.ok(changed / all > 0.55, String(changed / all));
+});
+t('바뀌는 상황: 물음마다 맞는 사료만 통과하고, 사료를 낸 옛 저장본은 원래 물음을 지킨다', () => {
+  Object.keys(ASKS).forEach(id => [0, 1, 2].forEach(i => {
+    const n = Logic.askNode(NODES[id], id, ASKS, i), cards = NODES[n.rewind].look.spots.map(s => s.card);
+    cards.forEach(c => {
+      const st = fresh(); st.cards = cards.slice();
+      assert.strictEqual(Logic.trialCard(st, id, n, c).type, n.ok.includes(c) ? 'pass' : 'ask', id + i + c);
+    });
+  }));
+  const old = fresh(); delete old.asks; old.dead['1a_trial'] = ['c_unify'];
+  assert.strictEqual(Logic.pickAsk(old, '1a_trial', ASKS, '20412#0'), 0);
 });
 t('무작위 학생 300명: 늘 끝까지 건너고, 시대마다 유품으로 남길 사료가 있다', () => {
   let r = 7; const rnd = k => { r = (r * 48271) % 2147483647; return Math.floor(r / 1000) % k; };
@@ -158,15 +211,15 @@ t('무작위 학생 300명: 늘 끝까지 건너고, 시대마다 유품으로 �
     const st = fresh();
     ERAS.forEach(e => {
       st.lamps = 3;
-      Logic.flowOf(e, EVENTS, 1 + s % 2).filter(x => typeof x === 'string').forEach(eid => {
+      Logic.flowOf(e, EVENTS, 1 + s % 3, 's' + s).filter(x => typeof x === 'string').forEach(eid => {
         st.node = EVENTS[eid].start; let guard = 0;
         while (st.node !== 'END') {
           assert.ok(++guard < 60, eid + ' 끝나지 않음');
-          const id = st.node, x = NODES[id];
+          const id = st.node, x = NODES[id].trial ? Logic.askNode(NODES[id], id, ASKS, Logic.pickAsk(st, id, ASKS, 's' + s)) : NODES[id];
           if (st.lamps <= 0 && !Logic.relicLamp(st, e.id)) Logic.rescue(st, '20501', null, null);
           if (x.look) { while (Logic.lookLimit(st, id, x) > (st.visited[id] || []).length && x.look.spots.some(p => Logic.visit(st, id, x, p.id) )) { if (rnd(2)) x.look.spots.reverse(); } st.node = x.next; }
           else if (x.choices) { if (rnd(4) === 0) Logic.relicPath(st, e.id, id, x, DEATHS); Logic.choose(st, id, x, x.choices[rnd(x.choices.length)].id, DEATHS, eid); }
-          else if (x.trial) { const mine = NODES[x.rewind].look.spots.map(p => p.card).filter(c => st.cards.includes(c)); Logic.trialCard(st, id, x, mine[rnd(mine.length)]); }
+          else if (x.trial) { const mine = NODES[x.rewind].look.spots.map(p => p.card).filter(c => st.cards.includes(c)); if (!mine.some(c => x.ok.includes(c)) && rnd(2)) Logic.trialNoEvidence(st, x); else Logic.trialCard(st, id, x, mine[rnd(mine.length)]); }
           else st.node = x.next;
         }
       });
@@ -180,5 +233,8 @@ t('담담한 사건: 화면 코드의 모든 효과음 재생이 검사를 거�
   const plays = fs.readFileSync(path.join(dir, 'app.js'), 'utf8').split('\n').filter(l => l.includes('Sound.play('));
   assert.ok(plays.length >= 6);
   plays.forEach(l => assert.ok(/if \(!(quietEvent\(\)|calm)\) Sound\.play\(/.test(l), l.trim()));
+});
+t('새 어긋난 길: 사건마다 어긋난 길이 2개 이상이고 🔑 길이 있는 사건도 사료 없이 살 수 있다', () => {
+  Object.keys(EVENTS).forEach(eid => assert.ok(Object.values(DEATHS).filter(d => d.event === eid && d.kind === 'slip').length >= 2, eid));
 });
 console.log('통과 ' + n + '건');

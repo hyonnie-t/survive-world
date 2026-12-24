@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8') + '\n;globalThis.D={SOURCES,SPEAKERS,CARDS,DEATHS,EVENTS,NODES,ERAS,GLOSSARY};', ctx);
-const { SOURCES, SPEAKERS, CARDS, DEATHS, EVENTS, NODES, ERAS, GLOSSARY } = ctx.D;
+vm.runInContext(fs.readFileSync(path.join(dir, 'data.js'), 'utf8') + '\n;globalThis.D={SOURCES,SPEAKERS,CARDS,DEATHS,EVENTS,NODES,ERAS,GLOSSARY,ASKS};', ctx);
+const { SOURCES, SPEAKERS, CARDS, DEATHS, EVENTS, NODES, ERAS, GLOSSARY, ASKS } = ctx.D;
 
 const errs = [];
 const err = (no, m) => errs.push(`[${no}] ${m}`);
@@ -21,6 +21,7 @@ const eachLine = fn => {
     (n.pass || []).forEach(l => fn(l, id));
     (n.choices || []).forEach(c => (c.then || []).forEach(l => fn(l, id)));
   });
+  Object.entries(ASKS).forEach(([id, x]) => x.list.forEach(a => { fn(a.q, id); a.pass.forEach(l => fn(l, id)); }));
 };
 
 // 1. next·ending 참조
@@ -55,12 +56,12 @@ Object.entries(EVENTS).forEach(([eid, ev]) => {
 });
 Object.keys(NODES).forEach(id => { if (!seen.has(id)) err(2, `닿지 않는 노드 ${id}`); });
 
-// 3. 시대 진행표: 모든 사건이 한 번씩, 시대마다 사건 2개(기본 1·더하기 1)와 끝에 유품 1번, 글쓰기 질문 1개
+// 3. 시대 진행표: 모든 사건이 한 번씩, 시대마다 사건 3개(기본·더하기·유연 1개씩)와 끝에 유품 1번, 글쓰기 질문 1개
 const inFlow = ERAS.flatMap(e => e.flow.filter(f => typeof f === 'string'));
 Object.keys(EVENTS).forEach(e => { if (inFlow.filter(x => x === e).length !== 1) err(3, `사건 ${e}가 진행표에 ${inFlow.filter(x => x === e).length}번`); });
 ERAS.forEach(e => {
   if (e.flow.filter(f => f.relic).length !== 1 || !e.flow[e.flow.length - 1].relic) err(3, `시대 ${e.id}: 끝에 유품 1번이 아님`);
-  ['기본', '더하기'].forEach(t => { if (e.flow.filter(f => typeof f === 'string' && EVENTS[f].tier === t).length !== 1) err(3, `시대 ${e.id}: ${t} 사건이 1개가 아님`); });
+  ['기본', '더하기', '유연'].forEach(t => { if (e.flow.filter(f => typeof f === 'string' && EVENTS[f].tier === t).length !== 1) err(3, `시대 ${e.id}: ${t} 사건이 1개가 아님`); });
   if (!e.relicQ || !e.essay || !e.essay.q || e.essay.opts.length !== 2 || !e.essay.hint) err(3, `시대 ${e.id}: 유품 안내나 글쓰기 질문이 빔`);
 });
 
@@ -76,17 +77,40 @@ eachLine((l, id) => {
   if (!x.p) err(4, `쪽수 없음: ${x.title || x.lines && x.lines[0]}`);
 });
 
+// 4-1. 사건마다 배경 그림
+Object.keys(EVENTS).forEach(id => { if (!fs.existsSync(path.join(dir, 'scenes', id + '.webp'))) err('4-1', `배경 그림 없음 scenes/${id}.webp`); });
+
+// 4-2. 사건마다 «근거 내기»가 하나씩 있다(찍어서 지나가지 못하게, 2026-12-23)
+Object.entries(EVENTS).forEach(([eid, ev]) => {
+  const pre = ev.start.split('_')[0] + '_';
+  if (Object.entries(NODES).filter(([k, n]) => k.startsWith(pre) && n.trial).length !== 1) err(4, `사건 ${eid}: 근거 내기가 1개가 아님`);
+});
+
 // 5. 심판: 근거 카드가 그 사건 둘러보기에서 나오고, 기본 선택지가 있어 막히지 않음
 Object.entries(NODES).filter(([, n]) => n.trial).forEach(([id, n]) => {
   if (!n.fallback || !n.fallback.t) err(5, `${id}: 근거 없음 선택지 없음`);
   const look = NODES[n.rewind];
   if (!look || !look.look) { err(5, `${id}: rewind가 둘러보기가 아님`); return; }
   const cards = look.look.spots.map(s => s.card);
-  // 어떤 곳을 고르든(pick곳) 맞는 사료가 하나는 모여야 한다. 한국사판 평양성처럼 되돌아가는 막힘을 없앤다
-  if (cards.filter(c => !n.ok.includes(c)).length >= look.look.pick) err(5, `${id}: ${look.look.pick}곳을 골라도 맞는 사료가 안 모일 수 있음`);
   n.ok.forEach(c => { if (!cards.includes(c)) err(5, `${id}: 맞는 카드 ${c}가 둘러보기에 없음`); });
   cards.filter(c => !n.ok.includes(c)).forEach(c => { if (!n.replies[c]) err(5, `${id}: ${c} 되묻기 문장 없음`); });
 });
+
+// 5-1. 바뀌는 상황: 모든 심판에 물음이 3개, 맞는 사료가 물음마다 다르고, 틀린 사료마다 되묻기가 있고, 되묻기·물음에 정답 사료 이름이 없다
+Object.entries(NODES).filter(([, n]) => n.trial).forEach(([id, n]) => {
+  const x = ASKS[id];
+  if (!x || x.list.length !== 2 || !x.none) { err(5, `${id}: 바뀌는 물음이 2개가 아니거나 못 찾았을 때 대꾸가 없음`); return; }
+  const cards = NODES[n.rewind].look.spots.map(s => s.card);
+  if (new Set(x.list.map(a => a.ok.join())).size !== 2 || x.list.some(a => n.ok.includes(a.ok[0]))) err(5, `${id}: 물음마다 맞는 사료가 다르지 않음`);
+  x.list.forEach((a, i) => {
+    if (a.ok.length !== 1 || !cards.includes(a.ok[0])) err(5, `${id}#${i + 1}: 맞는 사료가 둘러보기에 없음`);
+    cards.filter(c => !a.ok.includes(c)).forEach(c => { if (!a.replies[c]) err(5, `${id}#${i + 1}: ${c} 되묻기 없음`); });
+    Object.keys(a.replies).forEach(c => { if (!cards.includes(c) || a.ok.includes(c)) err(5, `${id}#${i + 1}: 쓸데없는 되묻기 ${c}`); });
+    const t = CARDS[a.ok[0]].title;
+    [a.q[1], ...Object.values(a.replies)].forEach(s => { if (s.includes(t)) err(5, `${id}#${i + 1}: 정답 사료 이름 «${t}»가 드러남`); });
+  });
+});
+Object.keys(ASKS).forEach(id => { if (!NODES[id] || !NODES[id].trial) err(5, `ASKS ${id}: 심판이 아님`); });
 
 // 5-2. 🔑 길: 필요한 사료가 같은 사건 둘러보기에서 나오고, 사료 없이도 사는 길이 2개 이상이며, 죽는 길이 아니다
 Object.entries(NODES).filter(([, n]) => n.choices).forEach(([id, n]) => {
