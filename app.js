@@ -1,6 +1,6 @@
 /* 세계사 살아남기 — 화면(app.js). 판정은 logic.js, 콘텐츠는 data.js.
  * 주소 옵션: ?sid=20500&name=이름 / ?preview=1(저장 안 함)
- *   길이 조절: ?mode=1|2(시대마다 사건 1개|2개, 기본 2. 시대를 새로 시작할 때마다 지금 주소의 값을 따른다)
+ *   길이 조절: ?mode=1|2|3(시대마다 사건 1개 | 2개 | 3개, 기본 2. 어떤 사건을 만나는지는 학생마다 다르다. 시대를 새로 시작할 때마다 지금 주소의 값을 따른다)
  *            ?upto=1~4(이번 시간에 열어 둘 마지막 시대, 기본 4) / ?write=0(마지막 글을 안 써도 제출) */
 const CONFIG = {
   SHEET_WEBAPP_URL: "https://script.google.com/macros/s/AKfycbyXSjCfWY_HiZFqW_OBR-FQDoIfF1z_STqyKWUI31MacHeY3u7hbirFSFDvW-5yuUHaJQ/exec",
@@ -11,7 +11,7 @@ const CONFIG = {
   TYPE_MS: 24
 };
 
-const S = { sid: "", name: "", grade: 0, ban: 0, preview: false, mode: 2, urlMode: 2, upto: 4, write: true, exploreFrom: "start", relicPick: "", padletUrl: "", sending: false, outText: "", queue: [], playing: false, typing: null, onDone: null };
+const S = { sid: "", name: "", grade: 0, ban: 0, preview: false, mode: 2, urlMode: 2, upto: 4, write: true, exploreFrom: "start", relicPick: "", run: 0, exploreN: {}, openSpot: "", padletUrl: "", sending: false, outText: "", queue: [], playing: false, typing: null, onDone: null };
 let st = Logic.newState();   // 저장되는 진행
 let G = st;                  // 지금 움직이는 상태(자유 탐험이면 임시 상태)
 let exploreEvent = null;
@@ -79,6 +79,18 @@ function load() {
     return true;
   } catch (e) { return false; }
 }
+
+/* 몇 번째 판인지: «처음부터 다시 하기»를 누르면 1 늘어 새 상황이 나온다. 진행을 지워도 남게 따로 저장한다 */
+function runKey() { return storeKey() + ":run"; }
+function loadRun() {
+  if (S.preview) return Math.floor(submitRand() * 1000000); // 선생님 미리보기는 열 때마다 다른 상황
+  try { return Number(localStorage.getItem(runKey())) || 0; } catch (e) { return 0; }
+}
+function nextRun() {
+  S.run += 1;
+  if (!S.preview) try { localStorage.setItem(runKey(), String(S.run)); } catch (e) { /* 막히면 이번 화면에서만 */ }
+}
+function seed() { return S.sid + "#" + S.run; }
 
 /* ── 화면 전환 ── */
 const SCREENS = ["s0", "s1", "s2", "sPlay", "sDeath", "sMemory", "sRescue", "sReal", "s5", "s6", "sExplore"]; // s5 = 유품
@@ -184,6 +196,7 @@ function startApp() {
   S.sid = sid; S.name = name; S.grade = p.grade; S.ban = p.ban;
   FocusGuard.start({ key: CONFIG.GAME_NAME + ":" + sid }); // 작성 중 화면 이탈·붙여넣기 기록
   loadPadletUrl(p.grade, p.ban).then(u => { S.padletUrl = u; renderPadlet(); });
+  S.run = loadRun();
   if (load()) { S.mode = st.mode || S.mode; resume(); return; }
   show("s1");
 }
@@ -208,7 +221,7 @@ function resume() {
 function enterEra() {
   const era = curEra(), locked = era.id > S.upto;
   const fresh = !st.stepIdx && !st.node;
-  if (fresh) st.mode = S.urlMode; // 다음 차시에 선생님이 길이를 바꾸면 새 시대부터 따른다
+  if (fresh) { st.mode = S.urlMode; Logic.fixFlow(st, era, EVENTS, st.mode, seed()); } // 다음 차시에 선생님이 길이를 바꾸면 새 시대부터 따른다
   S.mode = st.mode || S.urlMode;
   save();
   $("eraCard").style.setProperty("--era", era.color);
@@ -243,7 +256,7 @@ function askFinish() {
   });
 }
 function keepGoing() { st.atEnding = false; st.early = false; save(); enterEra(); }
-function curFlow() { return Logic.flowOf(curEra(), EVENTS, S.mode); }
+function curFlow() { return Logic.savedFlow(st, curEra(), EVENTS, S.mode); }
 /* 시대 진행표의 지금 칸으로 간다 */
 function runStep() {
   const flow = curFlow();
@@ -283,7 +296,23 @@ function clearPanel() {
   $("panelBody").innerHTML = ""; $("panelQ").textContent = ""; $("panelNote").textContent = "";
   $("panelReply").hidden = true; $("panelNext").hidden = true; $("panelWords").hidden = true;
 }
-function goNode(id) {
+/* 지금 노드. 근거 내기는 이 학생이 받은 물음을 끼워서 준다 */
+function nodeOf(id) { const n = NODES[id]; return n.trial ? Logic.askNode(n, id, ASKS, Logic.pickAsk(G, id, ASKS, seed())) : n; }
+/* 지나온 이야기를 한 줄로 접는다: 읽을거리가 아래로만 쌓이지 않게(2026-12-23 효니 «밑으로 읽을 거리만 길어지는데») */
+function foldLog() {
+  const log = $("log"), rows = Array.from(log.children).filter(x => !x.classList.contains("past"));
+  if (!rows.length) return;
+  let past = log.querySelector(".past");
+  if (!past) {
+    past = el("details", "past");
+    past.appendChild(el("summary", "", "앞 이야기 다시 보기"));
+    past.addEventListener("click", e => e.stopPropagation()); // 펼칠 때 이야기가 넘어가지 않게
+    log.prepend(past);
+  }
+  rows.forEach(r => past.appendChild(r));
+  past.open = false;
+}
+function goNode(id, keepLog) {
   if (!G.explore && G.lamps <= 0) {
     const rl = Logic.relicLamp(G, curEra().id);
     if (!rl) { showRescue(id); return; }
@@ -292,10 +321,11 @@ function goNode(id) {
     return;
   }
   if (id === "END") { showReal(); return; }
+  const n = nodeOf(id);
   G.node = id; save();
-  clearPanel();
-  const n = NODES[id];
+  clearPanel(); S.openSpot = "";
   const lines = (n.lines || []).filter(l => !l[3] || l[3](G));
+  if (lines.length && !keepLog) foldLog();
   show("sPlay");
   playLines(lines, () => afterLines(id, n));
 }
@@ -396,37 +426,58 @@ function revealPanel() {
   renderTop();
 }
 
-/* ── 둘러보기 ── */
-function renderLook(id, n) {
+/* ── 둘러보기: 들른 곳이 제자리에서 펼쳐진다. 한 번에 한 곳만 펼치고 나머지는 한 줄로 접어, 화면이 아래로 길어지지 않는다(2026-12-23) ── */
+function renderLook(id, n, stay) {
   const limit = Logic.lookLimit(G, id, n), v = G.visited[id] || [];
   const left = limit - v.length;
   $("panelQ").textContent = "어디를 들러 볼까?";
-  $("panelNote").textContent = left > 0 ? left + "곳 더 들를 수 있어." : "다 둘러봤어.";
+  $("panelNote").textContent = left > 0 ? left + "곳 더 들를 수 있어." : "다 둘러봤어. 들른 곳을 누르면 다시 읽을 수 있어.";
   const body = $("panelBody"); body.innerHTML = "";
+  let opened = null;
   Logic.shuffled(n.look.spots, S.sid + id).forEach((s, i) => {
-    const seen = v.includes(s.id);
-    const b = panelButton(i + 1, s.name, seen ? "📜 " + CARDS[s.card].title : "", () => visitSpot(id, n, s), seen ? "seen" : "");
-    b.disabled = seen || left <= 0;
-    body.appendChild(b);
+    const seen = v.includes(s.id), open = seen && S.openSpot === s.id, c = CARDS[s.card];
+    const box = el("div", "spot" + (open ? " open" : ""));
+    const sub = open ? "" : seen ? "📜 " + c.title + " · 눌러서 다시 읽기" : left <= 0 ? "이번에는 들르지 못했어" : "";
+    const b = panelButton(i + 1, s.name, sub, () => { if (seen) toggleSpot(id, n, s.id); else visitSpot(id, n, s); }, seen ? "seen" : "");
+    b.disabled = !seen && left <= 0;
+    b.dataset.spot = s.id;
+    if (seen) b.setAttribute("aria-expanded", open ? "true" : "false");
+    box.appendChild(b);
+    if (open) {
+      const d = el("div", "spot-in");
+      d.appendChild(el("p", "spot-line", s.line));
+      const got = el("div", "line got"); fillCard(got, c); d.appendChild(got);
+      box.appendChild(d); opened = box;
+    }
+    body.appendChild(box);
   });
   $("panelNext").hidden = !(left <= 0 || skip());
   $("panelNext").textContent = "다음으로 →";
   $("panelNext").onclick = () => goNode(n.next);
   $("panelWords").hidden = true;
-  revealPanel();
+  if (!stay) { revealPanel(); return; }
+  document.querySelectorAll("#panelBody .choice").forEach(c => c.classList.add("show")); // 펼치고 접을 때는 목록이 다시 떠오르지 않는다
+  renderTop();
+  const b = body.querySelector('[data-spot="' + stay + '"]');
+  if (b) b.focus({ preventScroll: true });
+  if (opened) opened.scrollIntoView({ behavior: noMotion() ? "auto" : "smooth", block: "nearest" });
 }
 function visitSpot(id, n, spot) {
   if (!Logic.visit(G, id, n, spot.id)) return;
   save();
-  clearPanel();
-  playLines([[null, spot.line, _c]], () => { showCard(spot.card); renderLook(id, n); });
+  S.openSpot = spot.id;
+  if (!matchMedia("(min-width:900px) and (orientation:landscape)").matches) foldLog(); // 한 줄 화면(폰·태블릿 세로)에서는 앞 대사를 접어 고르는 칸을 한눈에
+  renderLook(id, n, spot.id);
 }
-function showCard(cid) {
-  const c = CARDS[cid];
-  const row = el("div", "line got");
+function toggleSpot(id, n, spotId) { S.openSpot = S.openSpot === spotId ? "" : spotId; renderLook(id, n, spotId); }
+function fillCard(row, c) {
   row.appendChild(el("b", "got-t", "📜 " + c.title));
   row.appendChild(el("p", "txt", c.text));
   row.appendChild(el("span", "got-p", "교과서 " + c.p + "쪽"));
+}
+function showCard(cid) {
+  const row = el("div", "line got");
+  fillCard(row, CARDS[cid]);
   $("log").appendChild(row);
   renderTop();
 }
@@ -441,7 +492,7 @@ function renderFork(id, n, relicSaid) {
   const order = all.filter(c => !Logic.isLocked(G, c));
   order.forEach((c, i) => {
     const gone = dead.includes(c.id);
-    const b = panelButton(i + 1, (c.need ? "🔑 " : "") + c.t, c.need ? "📜 " + CARDS[c.need].title + " 사료로 열린 길" : "", () => pickChoice(id, n, c.id), gone ? "dead" : (c.need ? "key" : ""));
+    const b = panelButton(i + 1, c.t, "", () => pickChoice(id, n, c.id), gone ? "dead" : ""); // 🔑 길은 늘 사는 길이라, 고르기 전에는 표시하지 않는다(2026-12-23 효니 «너무 힌트가 되지 않아?»)
     b.disabled = gone;
     body.appendChild(b);
   });
@@ -477,7 +528,9 @@ function pickChoice(id, n, cid) {
   if (r.type === "memory") { showMemoryScreen(r.death); return; }
   clearPanel();
   show("sPlay");
-  playLines(r.then, () => goNode(r.next));
+  const ch = n.choices.find(c => c.id === cid);
+  const opened = ch.need ? [[null, "🔑 «" + CARDS[ch.need].title + "» 사료를 모은 덕분에 열린 길이었다.", _c]] : [];
+  playLines(opened.concat(r.then), () => goNode(r.next));
 }
 
 /* ── 어긋난 죽음 ── */
@@ -525,7 +578,8 @@ function renderTrial(id, n) {
     b.disabled = wrong.includes(c);
     body.appendChild(b);
   });
-  if (!mine.some(c => n.ok.includes(c))) body.appendChild(panelButton(mine.length + 1, n.fallback.t, "", () => trialNone(n), "none"));
+  /* 덜 둘러본 곳이 있으면 늘 보인다. 맞는 사료가 없을 때만 보이면 단추가 답을 알려 준다(2026-12-23) */
+  if ((G.visited[n.rewind] || []).length < NODES[n.rewind].look.spots.length) body.appendChild(panelButton(mine.length + 1, n.fallback.t, "다시 둘러보러 가기", () => trialNone(n), "none"));
   /* 미리보기에서 둘러보기를 건너뛰면 낼 사료가 없어 맴돈다. 여기서도 넘어갈 수 있게 한다 */
   $("panelNext").hidden = !skip(); $("panelNext").textContent = "다음으로 →"; $("panelNext").onclick = () => goNode(n.next);
   $("panelReply").hidden = true;
@@ -536,7 +590,7 @@ function trialPick(id, n, cid) {
   const r = Logic.trialCard(G, id, n, cid);
   if (r.type === "blocked") return;
   save();
-  if (r.type === "ask") { clearPanel(); renderTop(); playLines([[null, r.reply, _c], [null, "등불이 하나 꺼졌다.", _c]], () => goNode(id)); return; }
+  if (r.type === "ask") { clearPanel(); renderTop(); playLines([[null, r.reply, _c], [null, "등불이 하나 꺼졌다.", _c]], () => goNode(id, true)); return; }
   clearPanel();
   if (!quietEvent()) Sound.play("pass");
   playLines(n.pass, () => goNode(r.next));
@@ -574,7 +628,7 @@ function doRescue() {
   save();
   beginEvent(curEventId());
   if (card) showCard(card);
-  goNode(G.node);
+  goNode(G.node, true); // 구출로 받은 사료는 접지 않는다
   if (!quietEvent()) Sound.play("rescue");
   pulseLamps();
 }
@@ -629,7 +683,8 @@ function renderRelic() {
   S.relicPick = mine.includes(kept.card) ? kept.card : "";
   $("rlEra").textContent = era.name + "을 건넜어".replace("을", hasBatchim(era.name) ? "을" : "를");
   $("rlGuide").textContent = last ? "교실로 가져갈 사료 하나를 골라 줘." : "다음 생으로 하나만 가져갈 수 있어. 다음 시대에서 어긋난 길 하나를 지우거나, 등불이 다 꺼졌을 때 하나를 켜 줘.";
-  $("rlLabel").textContent = era.relicQ + " 한 문장을 남겨 줘";
+  $("rlLabel").textContent = era.relicQ;
+  $("rlNote").textContent = last ? "교실의 너에게 남기는 쪽지야. 마지막 화면에 다시 나와." : "다음 생의 너에게 남기는 쪽지야. 쓴 문장은 다음 시대 첫 화면에 다시 나와.";
   const box = $("rlCards"); box.innerHTML = "";
   mine.forEach((c, i) => {
     const b = panelButton(i + 1, CARDS[c].title, CARDS[c].text, () => pickRelic(c), "show relic-card");
@@ -646,7 +701,7 @@ function renderRelic() {
   const seen = ds.filter(d => st.dex.includes(d)).length;
   const forks = st.path.filter(p => EVENTS[p.event].era === era.id);
   const other = forks.reduce((a, p) => a + NODES[p.node].choices.length - 1, 0);
-  $("rlDex").textContent = "이 시대의 도감 " + seen + " / " + ds.length + " · 안 가 본 길 " + other + "개";
+  $("rlDex").textContent = "💀 도감(네가 겪은 죽음) " + seen + " / " + ds.length + " · 안 가 본 길 " + other + "개";
   const ul = $("esPath"); ul.innerHTML = "";
   forks.forEach(p => ul.appendChild(el("li", p.memory ? "mem" : "", (p.key ? "🔑 " : "") + p.t)));
   $("esPathCard").hidden = !forks.length;
@@ -660,11 +715,17 @@ function pickRelic(c) {
 }
 function keepRelic() { Logic.leaveRelic(st, curEra().id, S.relicPick, $("rlText").value.trim()); save(); } // 쓰는 대로 저장(새로고침해도 남는다)
 function relicInput() { $("rlCount").textContent = countChars($("rlText").value); keepRelic(); }
+/* 띄어쓰기·문장 부호를 빼고 견준다: 질문을 그대로(또는 거의 다) 옮겨 쓴 것 */
+function sameText(a, b) {
+  const f = x => String(x).replace(/[^가-힣a-zA-Z0-9]/g, ""), x = f(a), y = f(b);
+  return !!x && (y.includes(x) || (x.includes(y) && x.length - y.length < CONFIG.RELIC_MIN));
+}
 function leaveRelicScreen() {
   const txt = $("rlText").value.trim();
   if (!skip()) {
     if (!S.relicPick) { $("s5Err").textContent = "가져갈 사료를 하나 골라 줘."; return; }
     if (countChars(txt) < CONFIG.RELIC_MIN) { $("s5Err").textContent = CONFIG.RELIC_MIN + "자 넘게 한 문장을 남겨 줘."; return; }
+    if (sameText(txt, curEra().relicQ)) { $("s5Err").textContent = "질문을 그대로 옮겼어. 네가 겪은 일로 답을 써 줘."; return; }
   }
   if (!S.relicPick) S.relicPick = eraCards(curEra().id)[0] || "";
   keepRelic();
@@ -735,7 +796,7 @@ function showEssayQ() {
 }
 /* 끝나고 틀린 것만 복기(벤치마크 2차): 어긋난 죽음·심판에서 틀린 사료와 그 까닭·쪽수. 카드가 보이는 순간 한 장씩 떠오름 */
 function renderReview() {
-  const items = Logic.reviewList(st, DEATHS, CARDS, NODES);
+  const items = Logic.reviewList(st, DEATHS, CARDS, NODES, ASKS);
   const box = $("reviewList"); box.innerHTML = "";
   $("reviewNone").hidden = !!items.length;
   items.forEach(it => {
@@ -788,7 +849,7 @@ async function submitAll() {
     choicesJson: JSON.stringify({
       app: "world", v: 1, sid: S.sid, name: S.name, ban: S.ban, charName: st.charName, mode: S.mode,
       path: st.path.map(p => ({ node: p.node, pick: p.pick })), deaths: st.deathLog.map(d => d.id), dex: st.dex,
-      lampsLost: st.lampsLost, rescues: st.rescues, relics: st.relics, relicUsed: st.relicUsed, keys: st.keys, essayEra: st.essayEra, essay: st.essay, early: !!st.early, mins: eraMinutes(), ts: new Date().toISOString()
+      lampsLost: st.lampsLost, rescues: st.rescues, relics: st.relics, relicUsed: st.relicUsed, keys: st.keys, asks: st.asks, run: S.run, essayEra: st.essayEra, essay: st.essay, early: !!st.early, mins: eraMinutes(), ts: new Date().toISOString()
     })
   };
   Object.assign(payload, FocusGuard.payload());
@@ -841,7 +902,7 @@ function renderExplore(from) {
   if (typeof from === "string") S.exploreFrom = from;
   const waiting = S.exploreFrom === "era"; // 다음 시대를 기다리는 동안에는 이미 건넌 사건만
   $("exploreTitle").textContent = waiting ? "🧭 건넌 사건 다시 보기" : "🧭 자유 탐험";
-  $("exploreNote").textContent = waiting ? "안 가 본 길을 골라 봐. 등불은 꺼지지 않고, 새로 본 것은 도감에 더해져." : "등불 걱정 없이 어떤 사건이든 다시 해 봐. 제출한 기록은 그대로 있고, 새로 본 것만 도감에 더해져.";
+  $("exploreNote").textContent = waiting ? "기다리는 동안 안 골라 본 길을 골라 봐. 안 해도 괜찮아. 등불은 꺼지지 않고, 새로 겪은 죽음은 도감에 모여." : "등불 걱정 없이 어떤 사건이든 다시 해 봐. 제출한 기록은 그대로 있고, 새로 본 것만 도감에 더해져.";
   const box = $("exploreList"); box.innerHTML = "";
   ERAS.forEach(era => {
     const evs = era.flow.filter(f => typeof f === "string" && (!waiting || st.doneEvents.includes(f)));
@@ -850,7 +911,7 @@ function renderExplore(from) {
     evs.forEach(eid => {
       const ev = EVENTS[eid], ds = Object.keys(DEATHS).filter(d => DEATHS[d].event === eid);
       const b = el("button", "btn ghost", ev.title); b.type = "button";
-      b.appendChild(el("span", "ex-sub", ev.year + " · 도감 " + ds.filter(d => st.dex.includes(d)).length + "/" + ds.length));
+      b.appendChild(el("span", "ex-sub", ev.year + " · 💀 겪은 죽음 " + ds.filter(d => st.dex.includes(d)).length + "/" + ds.length));
       b.addEventListener("click", () => startExploreRun(eid));
       box.appendChild(b);
     });
@@ -867,9 +928,18 @@ function startExploreRun(eid) {
   G = Logic.newState(); G.explore = true; G.dex = st.dex; G.charName = st.charName;
   G.eraIdx = EVENTS[eid].era - 1;
   exploreEvent = eid;
+  nextExploreAsk(eid);
   G.node = EVENTS[eid].start;
   beginEvent(eid);
   goNode(G.node);
+}
+/* 자유 탐험에서는 들어갈 때마다 다음 물음이 나온다(본 게임에서 받은 물음 다음부터) */
+function nextExploreAsk(eid) {
+  const pre = EVENTS[eid].start.split("_")[0] + "_", tid = Object.keys(ASKS).find(k => k.startsWith(pre));
+  if (!tid) return;
+  const had = st.asks && st.asks[tid] >= 0 ? st.asks[tid] : -1;
+  S.exploreN[eid] = (S.exploreN[eid] || 0) + 1;
+  G.asks[tid] = (had + S.exploreN[eid]) % (1 + ASKS[tid].list.length);
 }
 function exitExploreRun() { save(); stopLines(); G = st; exploreEvent = null; renderExplore(); }
 function stopLines() { finishTyping(); S.queue = []; S.playing = false; S.onDone = null; $("nextBtn").hidden = true; }
@@ -882,7 +952,7 @@ function askRedo() {
     b.appendChild(el("p", "", st.submitted
       ? "앞에서 낸 기록은 선생님께 그대로 있어. 다시 끝까지 가서 제출하면 새 제출이 앞의 것을 대신해."
       : "지금까지 건넌 길과 쓴 글이 모두 지워져."));
-    b.appendChild(el("p", "note", "주인공 이름부터 다시 짓고 첫 시대부터 시작해. 모은 사료·도감·유품도 처음으로 돌아가."));
+    b.appendChild(el("p", "note", "주인공 이름부터 다시 짓고 첫 시대부터 시작해. 모은 사료·도감·유품도 처음으로 돌아가고, 만나는 상황도 달라질 수 있어."));
     const row = el("div", "row");
     const yes = el("button", "btn", "처음부터 다시 하기"); yes.type = "button"; yes.id = "redoYes";
     yes.addEventListener("click", doRedo);
@@ -898,6 +968,7 @@ function doRedo() {
   stopLines(); exploreEvent = null;
   try { localStorage.removeItem(storeKey()); sessionStorage.removeItem(storeKey() + ":out"); } catch (e) { /* 막히면 메모리만 */ }
   st = Logic.newState(); G = st;
+  nextRun(); S.exploreN = {};
   S.outText = "";
   S.mode = S.urlMode; // 앞 판의 모드 말고 이번 주소의 모드로
   ["s6Err", "outMsg", "realCount", "s1Err"].forEach(id => { if ($(id)) $(id).textContent = ""; });
@@ -928,7 +999,7 @@ function openCards() {
 function openDex() {
   const all = Object.keys(DEATHS);
   openSheet("💀 도감 " + st.dex.length + " / " + all.length, b => {
-    b.appendChild(el("p", "note", "지나간 사건의 칸에는 단서가 보여. 제출하면 자유 탐험에서 빈칸을 채울 수 있어."));
+    b.appendChild(el("p", "note", "도감은 네가 겪은 죽음을 모은 곳이야. 지나간 사건의 칸에는 단서가 보여. 제출하면 자유 탐험에서 빈칸을 채울 수 있어."));
     ERAS.forEach(era => {
       b.appendChild(el("h3", "dex-era", era.name));
       all.filter(k => DEATHS[k].era === era.id).forEach(k => {
@@ -962,7 +1033,7 @@ function onStageTap(e) {
 function init() {
   const q = new URLSearchParams(location.search);
   S.preview = q.get("preview") === "1";
-  S.urlMode = S.mode = q.get("mode") === "1" ? 1 : 2;
+  S.urlMode = S.mode = ["1", "3"].includes(q.get("mode")) ? Number(q.get("mode")) : 2;
   S.write = q.get("write") !== "0";
   S.upto = Math.min(4, Math.max(1, Number(q.get("upto")) || 4));
   let sid = (q.get("sid") || "").trim(), name = (q.get("name") || "").trim();
