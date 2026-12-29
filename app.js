@@ -470,6 +470,7 @@ function runStep() {
   if (step.relic) { renderRelic(); show("s5"); return; }
   if (!G.node || (G.node !== "END" && !NODES[G.node])) { G.node = EVENTS[step].start; G.pendingDeath = null; save(); } // 재배포로 자리가 없어져도 막히지 않게
   if (!st.times[curEra().id]) { st.times[curEra().id] = { s: Date.now() }; save(); }
+  if (!st.times["e" + step]) { st.times["e" + step] = { s: Date.now() }; save(); } // 사건마다도 잰다(e5B처럼). 시대 도중에 마무리해도 남는다
   beginEvent(step);
   goNode(G.node);
 }
@@ -961,6 +962,7 @@ function leaveReal(finish) {
   const done = curEventId();
   if (!st.doneEvents.includes(done)) st.doneEvents.push(done);
   if (G.explore) { exitExploreRun(); return; }
+  const tm = st.times["e" + done]; if (tm && !tm.e) tm.e = Date.now();
   st.stepIdx += 1; st.node = null; save();
   if (finish === true) { st.early = true; goEnding(); return; }
   runStep();
@@ -1168,7 +1170,7 @@ async function submitAll() {
   renderPadlet();
   $("outMsg").textContent = S.preview ? "미리보기라 저장하지 않았어." : (copied ? "제출했고 글도 복사했어!" : "제출했어! 복사가 안 됐으니 «다시 복사»를 눌러 줘.");
 }
-/* 시대마다 걸린 분(길이를 맞출 때 보려고 남긴다). 차시가 끼면 길게 잡히니 90분 넘는 값은 뺀다 */
+/* 시대마다, 사건마다(e로 시작하는 칸) 걸린 분(길이를 맞출 때 보려고 남긴다). 차시가 끼면 길게 잡히니 90분 넘는 값은 뺀다 */
 function eraMinutes() {
   const out = {};
   Object.entries(st.times).forEach(([id, t]) => { if (t.s && t.e && t.e - t.s < 90 * 60000) out[id] = Math.round((t.e - t.s) / 6000) / 10; });

@@ -296,6 +296,8 @@ t('연표: 묶음 순서가 실제 일어난 순서이고, 같은 묶음의 모�
     const all = [].concat(...sets);
     all.forEach((e, i) => { assert.ok(EVENTS[e] && CHRON[e], e); if (i) assert.ok(CHRON[all[i - 1]].at[1] < CHRON[e].at[0], all[i - 1] + ' ' + e); });
     sets.forEach(s => s.forEach((a, i) => s.slice(i + 1).forEach(b => assert.ok(WHY[a + '>' + b], a + '>' + b))));
+    // 사건을 적게 하거나 일찍 마무리하면 다른 묶음끼리 섞인다. 같은 시대 짝은 «겪은 차례» 안내가 도움이 안 되니 까닭이 꼭 있어야 한다
+    all.forEach((a, i) => all.slice(i + 1).forEach(b => { if (EVENTS[a].era === EVENTS[b].era) assert.ok(WHY[a + '>' + b], '같은 시대 ' + a + '>' + b); }));
   });
   Object.entries(CHRON).forEach(([e, c]) => assert.ok(!/\d{3,}|세기/.test(c.t + c.d), e + ' 카드에 때가 보임'));
 });

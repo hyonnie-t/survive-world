@@ -47,7 +47,8 @@
 | `rescues[].miss`(친구가 틀린 횟수) | 켜지기 전 횟수는 새로고침하면 0부터 | 그대로 | 등불이 켜질 때 기록 | 구출이 없음 | choicesJson | 그대로 | 지움 | `rescueCause`·`rescueQuiz`·`doRescue` |
 | `eraId`·`skip` | 남음. 없는 옛 저장본은 `fixEra`가 채움 | 그대로 | 그대로 | 안 씀 | 안 나감 | 그대로 | 지움 | `fixEra`·`nextEra`·`prevEra` |
 | `orders`(연표 ①②: 묶음·놓은 카드·틀린 횟수·건너뜀·걸린 시간) | 놓은 카드까지 남음 | 그대로 | 그대로 | 미리보기에서만 임시로 | choicesJson `orders` | 그대로 | 지움 | `orderWaits`·`showOrder`·`keepGoing`(②를 새로) |
-| 덤 마침(`doneEvents`의 X1~X4) | 마침 표시만 남음. 하던 도중은 안 남음 | 처음부터 | 구출이 없음 | 여기서만 함 | choicesJson `extras` | 그대로 | 지움 | `renderExplore`·`startExploreRun`·`leaveReal`·`openDex` |
+| 덤 마침(`doneEvents`의 X1~X4) | 마침 표시만 남음. 하던 도중은 안 남음 | 처음부터 | 구출이 없음 | 여기서만 함 | choicesJson `extras`(제출한 순간까지 한 것만. 제출 뒤에 한 덤은 안 나감) | 그대로 | 지움 | `renderExplore`·`startExploreRun`·`leaveReal`·`openDex` |
+| `times`(시대 번호 칸 + 사건 칸 `e5B`) | 남음. 없는 옛 저장본은 그때부터 잼 | 처음 시작한 때 그대로 | 그대로 | 안 잼 | choicesJson `mins`(90분 넘으면 뺌. 시대 칸은 유품까지 해야 생기고, 도중에 마무리하면 사건 칸만) | 그대로 | 지움 | `runStep`·`leaveReal`·`leaveRelicScreen`·`eraMinutes` |
 | `unfair`(고른 죽음) | 남음. 화면은 고르기부터 | 그대로 | 그대로 | 후보에 안 들어감 | choicesJson `unfair` | 그대로 | 지움 | `unfairList`·`showUnfair` |
 | `data-lamps`·«살아남았다»(저장 안 함) | 다시 계산. 장면은 건너뛰고 «실제 역사»로 | 등불 3개로 밝아짐 | 1개 밝기 | 없음 | 안 나감 | 해당 없음 | 사라짐 | `renderMood`·`showSurvive` |
 
