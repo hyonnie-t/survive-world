@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="세계사 살아남기 — 2학년 세계사 총복습">
 <link rel="preload" href="fonts/Tenada.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div id="previewBar" class="preview-bar" hidden>미리보기 모드 — 저장되지 않아. 활동을 다 안 해도 넘어갈 수 있어.</div>
@@ -239,6 +239,22 @@
     </div>
   </section>
 
+  <!-- 연표 맞추기: 마지막 글 앞 -->
+  <section id="sOrder" class="screen" hidden>
+    <div class="order">
+      <h2 class="on-night-q">일어난 순서대로 연표에 놓아 봐</h2>
+      <p id="orderHelp" class="note on-night" role="status"></p>
+      <div id="orderGrid" class="order-grid">
+        <div id="orderTray" class="o-tray"></div>
+        <ol id="orderSlots" class="o-slots" aria-label="연표"></ol>
+      </div>
+      <div id="orderWhy" class="reply" role="status" hidden><b id="orderWhyT"></b><p id="orderWhyP"></p><p id="orderWhyH"></p></div>
+      <button id="orderCheck" class="btn wide" type="button"></button>
+      <button id="orderNext" class="btn wide" type="button" hidden></button>
+      <button id="orderSkip" class="link-btn on-night-link" type="button" hidden></button>
+    </div>
+  </section>
+
   <!-- 엔딩 -->
   <section id="s6" class="screen" hidden>
     <div class="card">
@@ -322,8 +338,8 @@
 
 <script src="focus_guard.js"></script>
 <script src="glossary.js"></script>
-<script src="data.js?v=4"></script>
-<script src="logic.js?v=6"></script>
-<script src="app.js?v=9"></script>
+<script src="data.js?v=5"></script>
+<script src="logic.js?v=7"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

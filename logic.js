@@ -21,13 +21,76 @@ const Logic = (() => {
 
   function newState() {
     return {
-      charName: "", eraIdx: 0, stepIdx: 0, flow: null, node: null, lamps: LAMPS,
+      charName: "", eraIdx: 0, eraId: 0, skip: [], orders: {}, stepIdx: 0, flow: null, node: null, lamps: LAMPS,
       flags: {}, cards: [], visited: {}, extraLook: {}, dead: {}, eventDeaths: {},
       path: [], deathLog: [], dex: [], rescues: [],
       pendingDeath: null, pendingReal: null, atEnding: false, submitted: false, explore: false,
       lampsLost: 0, doneEvents: [], trialMiss: [],
       relics: {}, relicUsed: {}, relicAt: {}, asks: {}, keys: [], times: {}, practice: "", early: false, essayEra: 0, essay: ""
     };
+  }
+
+  /* 시대를 중간에 끼워 넣어도 하던 자리가 밀리지 않게, 자리(eraIdx)보다 시대 번호(eraId)를 믿는다(2026-12-29 «흔들리는 아시아»를 3번과 4번 사이에 넣음).
+     eraId가 없는 옛 기록은 시대가 1·2·3·4 순서로 넷일 때 것이다. 4번을 이미 시작했으면 그대로 4번에 있고(새 시대는 건너뜀), 아직이면 새 시대부터 간다 */
+  function fixEra(st, eras) {
+    const ids = eras.map(e => e.id);
+    if (!st.eraId) {
+      st.eraId = [1, 2, 3, 4][Math.min(st.eraIdx || 0, 3)];
+      if (st.eraId === 4 && ids.includes(5)) {
+        if (st.stepIdx || st.node || st.pendingDeath || st.submitted) st.skip = [5]; else st.eraId = 5;
+      }
+    }
+    const i = ids.indexOf(st.eraId);
+    st.eraIdx = i >= 0 ? i : Math.min(st.eraIdx || 0, ids.length - 1);
+    st.eraId = ids[st.eraIdx];
+  }
+  /* 유품을 물려준 시대: 바로 앞 시대. 옛 기록이라 건너뛴 시대가 있으면 그 앞 */
+  function prevEra(st, eraId) {
+    const ids = ERAS.map(e => e.id);
+    let i = ids.indexOf(eraId) - 1;
+    while (i >= 0 && (st.skip || []).includes(ids[i])) i--;
+    return i >= 0 ? ids[i] : 0;
+  }
+
+  /* ── 연표 맞추기: 겪은 사건만 세 장씩. 세 장이 안 되면 건너뛴다(done). slots는 지금까지 놓은 자리 전부, fixed는 앞에서 맞혔거나 놓아 준 자리 ── */
+  function newOrder(did, stages) {
+    const all = [].concat(...stages).filter(e => did.includes(e)), out = [];
+    if (all.length < 3) return { sets: [], i: 0, slots: [], fixed: [], miss: [], done: true };
+    const n = Math.max(1, Math.floor(all.length / 3)); // 남는 한두 장은 마지막 묶음에 붙인다
+    for (let k = 0; k < n; k++) out.push(all.slice(k * 3, k === n - 1 ? all.length : k * 3 + 3));
+    return { sets: out, i: 0, slots: out[0].map(() => null), fixed: [], miss: out.map(() => 0), done: false };
+  }
+  function orderAnswer(o) { return [].concat(...o.sets); }
+  /* 카드를 자리에 놓는다. 있던 카드는 내 카드가 있던 자리로(카드 칸에서 왔으면 카드 칸으로) 간다. to가 -1이면 카드 칸으로. 맞힌 자리는 못 바꾼다 */
+  function orderPlace(o, eid, to) {
+    const from = o.slots.indexOf(eid);
+    if (!o.sets[o.i].includes(eid) || o.fixed.includes(from) || o.fixed.includes(to) || to >= o.slots.length) return false;
+    if (to < 0) { if (from >= 0) o.slots[from] = null; return true; }
+    const was = o.slots[to];
+    if (from >= 0) o.slots[from] = was;
+    o.slots[to] = eid;
+    return true;
+  }
+  /* 틀리면 이웃한 두 자리 가운데 뒤집힌 첫 짝을 [먼저인 것, 나중인 것]으로 준다. 두 번째 틀릴 때부터는 한 장을 제자리에 놓아 준다(help) */
+  function orderCheck(o) {
+    if (o.slots.some(x => !x)) return { type: "empty" };
+    const ans = orderAnswer(o), at = e => ans.indexOf(e);
+    const k = o.slots.findIndex((e, i) => i + 1 < o.slots.length && at(e) > at(o.slots[i + 1]));
+    if (k < 0) { o.fixed = o.slots.map((e, i) => i); return { type: "right" }; }
+    const r = { type: "wrong", pair: [o.slots[k + 1], o.slots[k]], help: "" };
+    o.miss[o.i] += 1;
+    if (o.miss[o.i] >= 2) {
+      const w = o.slots.findIndex((e, i) => e !== ans[i]);
+      r.help = ans[w];
+      orderPlace(o, ans[w], w);
+      o.fixed.push(w);
+    }
+    return r;
+  }
+  function orderNext(o) {
+    if (o.i + 1 >= o.sets.length) { o.done = true; return; }
+    o.i += 1;
+    o.slots = o.slots.concat(o.sets[o.i].map(() => null));
   }
 
   /* 씨앗으로 0 ~ n-1 가운데 하나. 같은 씨앗이면 늘 같은 값 */
@@ -74,7 +137,7 @@ const Logic = (() => {
   /* 지금 시대에서 쓸 수 있는 유품(앞 시대에서 남긴 것, 아직 안 쓴 것). 없으면 null */
   function relicFor(st, eraId) {
     if (st.explore || st.relicUsed[eraId]) return null;
-    const r = st.relics[eraId - 1];
+    const r = st.relics[prevEra(st, eraId)];
     return r && r.card ? r : null;
   }
   /* 유품 꺼내기: 이 갈림길의 어긋난 길 하나를 지운다. 등불은 꺼지지 않고 도감에도 안 들어간다 */
@@ -88,10 +151,11 @@ const Logic = (() => {
     return bad.id;
   }
   /* 열어 둘 마지막 시대. all(YYYY-MM-DD)이 오늘이거나 지났으면 모두 연다: 포털 주소 하나로 1·2차시를 같이 쓴다. 날짜는 기기 시각 */
-  function uptoOn(upto, all, now) {
+  function uptoOn(upto, all, now, total) {
+    const n = total || ERAS.length;
     const p = x => String(x).padStart(2, "0"), today = now.getFullYear() + "-" + p(now.getMonth() + 1) + "-" + p(now.getDate());
-    if (/^\d{4}-\d{2}-\d{2}$/.test(all || "") && today >= all) return 4;
-    return Math.min(4, Math.max(1, Number(upto) || 4));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(all || "") && today >= all) return n;
+    return Math.min(n, Math.max(1, Number(upto) || n));
   }
   /* 근거 내기에서 힌트(유품) 쓰기(2026-12-24). 맞는 사료를 모았으면 틀린 사료 하나를 지우고(strike), 지울 게 없으면 남은 것이 맞다고 알려 준다(sure).
      맞는 사료를 못 모았으면 그 사실을 알려 주고 한 곳 더 보러 간다(none). 단추는 어느 경우에나 보인다: 보이고 안 보이는 것이 답을 알려 주지 않게 */
@@ -267,13 +331,15 @@ const Logic = (() => {
     if (Object.keys(st.relicUsed).length) out.push("지난 생의 유품으로 길을 찾은 사람");
     if (st.keys.length) out.push("사료로 새 길을 연 사람");
     if (slips.length && slips.every(k => st.dex.includes(k))) out.push("어긋난 죽음을 모두 본 사람");
+    const os = Object.values(st.orders || {}).filter(o => o.done && !o.skipped && o.sets.length);
+    if (os.length && os.every(o => o.miss.every(m => !m))) out.push("연표를 한 번에 맞춘 사람");
     return out;
   }
 
   /* 다시 볼 것(엔딩 복기): 어긋난 죽음과 심판에서 틀린 사료만, 처음 겪은 순서대로 한 번씩.
      역사 속 죽음은 실수가 아니라 넣지 않는다. 자유 탐험은 임시 상태라 여기 안 잡힌다. */
   function reviewList(st, deaths, cards, nodes, asks) {
-    const out = [], seen = {};
+    const out = [], seen = {}, eraAt = id => ERAS.findIndex(e => e.id === id);
     st.deathLog.forEach(d => {
       const x = deaths[d.id];
       if (!x || x.kind !== "slip" || seen["d:" + d.id]) return;
@@ -286,8 +352,8 @@ const Logic = (() => {
       seen["t:" + m.node + m.card] = true;
       out.push({ kind: "trial", era: Number(String(m.node)[0]) || 0, title: c.title, why: (n.replies && n.replies[m.card]) || "그 사료로는 설명이 안 돼.", p: c.p });
     });
-    return out.map((x, i) => [x, i]).sort((a, b) => (a[0].era - b[0].era) || (a[1] - b[1])).map(a => a[0]); // 시대 순서대로
+    return out.map((x, i) => [x, i]).sort((a, b) => (eraAt(a[0].era) - eraAt(b[0].era)) || (a[1] - b[1])).map(a => a[0]); // 시대 순서대로
   }
 
-  return { LAMPS, hash, shuffled, newState, pickOf, flowOf, fixFlow, savedFlow, pickAsk, askNode, isLocked, leaveRelic, relicFor, relicPath, uptoOn, relicTrial, relicLamp, addDex, showWhisper, choose, recordPath, lookLimit, canVisit, visit, trialCard, trialNoEvidence, rescueCheck, rescueCause, rescueQuiz, rescue, restartEvent, summary, titles, reviewList };
+  return { fixEra, prevEra, newOrder, orderAnswer, orderPlace, orderCheck, orderNext, LAMPS, hash, shuffled, newState, pickOf, flowOf, fixFlow, savedFlow, pickAsk, askNode, isLocked, leaveRelic, relicFor, relicPath, uptoOn, relicTrial, relicLamp, addDex, showWhisper, choose, recordPath, lookLimit, canVisit, visit, trialCard, trialNoEvidence, rescueCheck, rescueCause, rescueQuiz, rescue, restartEvent, summary, titles, reviewList };
 })();
