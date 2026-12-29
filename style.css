@@ -344,3 +344,4 @@ body[data-lamps="1"] .tb-lamps{animation:flicker 2.4s ease-in-out infinite}
 .un-act{font-size:clamp(26px,5vw,40px);font-weight:800;line-height:1.35;margin:var(--space-2) 0;word-break:keep-all;color:var(--lamp,#ffc94d)}
 .un-end{font-size:22px;font-weight:700;margin:0 0 var(--space-3)}
 .un-show .reply{text-align:left;font-size:18px}
+.un-show>p .term{color:inherit;border-color:currentColor}
