@@ -27,7 +27,7 @@ t('어긋난 죽음은 한 번만, 역사 속 죽음은 빠진다', () => {
   assert.strictEqual(r[0].p, DEATHS[slipKey].p);
 });
 
-t('모든 심판의 모든 틀린 사료가 복기에 사료 제목·까닭·쪽수로 남는다', () => {
+t('모든 심판의 모든 틀린 사료가 복기에 사료 제목·이유·쪽수로 남는다', () => {
   assert.ok(trials.length > 0);
   trials.forEach(id => {
     const tn = NODES[id];
@@ -48,7 +48,7 @@ t('모든 심판의 모든 틀린 사료가 복기에 사료 제목·까닭·쪽
   });
 });
 
-t('바뀐 물음에서 틀린 사료는 그 물음의 까닭으로 복기에 남는다', () => {
+t('바뀐 물음에서 틀린 사료는 그 물음의 이유로 복기에 남는다', () => {
   trials.forEach(id => [1, 2].forEach(i => {
     const n = Logic.askNode(NODES[id], id, ASKS, i), wrong = Object.keys(n.replies)[0];
     const st = Logic.newState(); st.cards = [wrong];
