@@ -94,7 +94,7 @@ function nextRun() {
 function seed() { return S.sid + "#" + S.run; }
 
 /* ── 화면 전환 ── */
-const SCREENS = ["s0", "s1", "sPrac", "s2", "sPlay", "sDeath", "sMemory", "sRescue", "sReal", "s5", "sOrder", "s6", "sExplore"]; // s5 = 유품, sOrder = 연표 맞추기
+const SCREENS = ["s0", "s1", "sPrac", "s2", "sPlay", "sDeath", "sMemory", "sRescue", "sReal", "s5", "sOrder", "s6", "sExplore", "sUnfair"]; // s5 = 유품, sOrder = 연표 맞추기
 function show(key) {
   SCREENS.forEach(k => { $(k).hidden = k !== key; });
   $("topbar").hidden = !["s2", "sPlay", "sDeath", "sMemory", "sRescue", "sReal", "s5"].includes(key);
@@ -813,7 +813,7 @@ function leaveMemory() { G.pendingDeath = null; save(); goNode(G.node); }
 /* ── 심판 ── */
 function renderTrial(id, n, hintSaid) {
   $("panelQ").textContent = "❓ " + n.lines[n.lines.length - 1][1]; // 물음을 고르는 칸 바로 위에(앞 글 속에 묻히지 않게, 2026-12-24)
-  $("panelNote").textContent = "답이 되는 사료를 하나 골라 줘. 틀리면 등불이 하나 꺼져.";
+  $("panelNote").textContent = "답이 되는 사료를 하나 골라 줘." + (G.explore ? " 틀려도 괜찮아." : " 틀리면 등불이 하나 꺼져.");
   const body = $("panelBody"); body.innerHTML = "";
   const look = NODES[n.rewind].look.spots.map(s => s.card);
   const mine = Logic.shuffled(look.filter(c => G.cards.includes(c)), S.sid + id);
@@ -846,7 +846,7 @@ function trialPick(id, n, cid) {
   const r = Logic.trialCard(G, id, n, cid);
   if (r.type === "blocked") return;
   save();
-  if (r.type === "ask") { clearPanel(); renderTop(); playLines([[null, r.reply, _c], [null, "등불이 하나 꺼졌다.", _c]], () => goNode(id, true)); return; }
+  if (r.type === "ask") { clearPanel(); renderTop(); playLines([[null, r.reply, _c]].concat(G.explore ? [] : [[null, "등불이 하나 꺼졌다.", _c]]), () => goNode(id, true)); return; }
   clearPanel();
   if (!quietEvent()) Sound.play("pass");
   playLines(n.pass, () => goNode(r.next));
