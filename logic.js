@@ -21,7 +21,7 @@ const Logic = (() => {
 
   function newState() {
     return {
-      charName: "", eraIdx: 0, eraId: 0, skip: [], orders: {}, stepIdx: 0, flow: null, node: null, lamps: LAMPS,
+      charName: "", eraIdx: 0, eraId: 0, skip: [], orders: {}, unfair: null, stepIdx: 0, flow: null, node: null, lamps: LAMPS,
       flags: {}, cards: [], visited: {}, extraLook: {}, dead: {}, eventDeaths: {},
       path: [], deathLog: [], dex: [], rescues: [],
       pendingDeath: null, pendingReal: null, atEnding: false, submitted: false, explore: false,
@@ -318,14 +318,24 @@ const Logic = (() => {
 
   /* 제출 요약 */
   function summary(st, eras, deaths) {
-    const total = Object.keys(deaths).length;
-    return { crossed: st.path.length, lampsLost: st.lampsLost, dex: st.dex.length, dexTotal: total, rescues: st.rescues.length };
+    const main = Object.keys(deaths).filter(k => deaths[k].era), total = main.length; // 덤 사건(era 0)은 세지 않는다
+    return { crossed: st.path.length, lampsLost: st.lampsLost, dex: st.dex.filter(k => main.includes(k)).length, dexTotal: total, rescues: st.rescues.length };
+  }
+
+  /* «가장 억울한 죽음» 후보: 이번 판에서 겪은 어긋난 죽음. 실제 피해를 다루는 담담한 죽음은 놀이로 삼지 않게 뺀다.
+     하나도 없으면 어긋난 길을 비켜 간 갈림길 */
+  function unfairList(st, deaths, nodes) {
+    const seen = {}, ds = st.deathLog.filter(d => { const x = deaths[d.id]; if (!x || x.kind !== "slip" || x.tone === "calm" || seen[d.id] || !nodes[d.node]) return false; seen[d.id] = true; return true; })
+      .map(d => ({ kind: "death", node: d.node, death: d.id }));
+    if (ds.length) return ds;
+    return st.path.filter(p => nodes[p.node]).map(p => ({ p, bad: nodes[p.node].choices.find(c => c.death && deaths[c.death].kind === "slip" && deaths[c.death].tone !== "calm") }))
+      .filter(x => x.bad).map(x => ({ kind: "close", node: x.p.node, death: x.bad.death }));
   }
 
   /* 칭호: 수치 대신 보여 주는 성취 */
   function titles(st, deaths) {
     const out = [];
-    const slips = Object.keys(deaths).filter(k => deaths[k].kind === "slip");
+    const slips = Object.keys(deaths).filter(k => deaths[k].kind === "slip" && deaths[k].era);
     if (st.lampsLost === 0) out.push("등불을 하나도 끄지 않고 건넌 사람");
     if (st.rescues.length) out.push("친구 덕에 다시 일어선 사람");
     if (Object.keys(st.relicUsed).length) out.push("지난 생의 유품으로 길을 찾은 사람");
@@ -355,5 +365,5 @@ const Logic = (() => {
     return out.map((x, i) => [x, i]).sort((a, b) => (eraAt(a[0].era) - eraAt(b[0].era)) || (a[1] - b[1])).map(a => a[0]); // 시대 순서대로
   }
 
-  return { fixEra, prevEra, newOrder, orderAnswer, orderPlace, orderCheck, orderNext, LAMPS, hash, shuffled, newState, pickOf, flowOf, fixFlow, savedFlow, pickAsk, askNode, isLocked, leaveRelic, relicFor, relicPath, uptoOn, relicTrial, relicLamp, addDex, showWhisper, choose, recordPath, lookLimit, canVisit, visit, trialCard, trialNoEvidence, rescueCheck, rescueCause, rescueQuiz, rescue, restartEvent, summary, titles, reviewList };
+  return { unfairList, fixEra, prevEra, newOrder, orderAnswer, orderPlace, orderCheck, orderNext, LAMPS, hash, shuffled, newState, pickOf, flowOf, fixFlow, savedFlow, pickAsk, askNode, isLocked, leaveRelic, relicFor, relicPath, uptoOn, relicTrial, relicLamp, addDex, showWhisper, choose, recordPath, lookLimit, canVisit, visit, trialCard, trialNoEvidence, rescueCheck, rescueCause, rescueQuiz, rescue, restartEvent, summary, titles, reviewList };
 })();

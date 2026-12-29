@@ -88,7 +88,7 @@ t('심판: 틀린 카드는 등불 꺼짐·다시 못 냄, 안 가진 카드는 
 });
 t('🔑 길: 사료가 없으면 막히고, 있으면 건너가며 기록이 남는다', () => {
   const keyed = forks.filter(([, f]) => f.choices.some(c => c.need));
-  assert.strictEqual(keyed.length, 11); // 새 시대 사건마다 하나
+  assert.strictEqual(keyed.length, 15); // 새 시대와 덤 사건마다 하나
   keyed.forEach(([id, f]) => {
     const c = f.choices.find(x => x.need), st = fresh(); st.node = id;
     assert.strictEqual(Logic.choose(st, id, f, c.id, DEATHS, '1B').type, 'blocked');
@@ -152,7 +152,7 @@ t('구출: 같은 반 다른 학생만, 등불 1개와 못 본 카드 1장', () 
   assert.strictEqual(st.lamps, 1); assert.ok(c && c !== 'c_law' && st.cards.includes(c));
 });
 t('구출 문제: 모든 어긋난 길·틀린 사료에서 까닭을 찾고 문제가 나온다', () => {
-  forks.forEach(([id, n]) => n.choices.filter(c => !alive(c)).forEach(c => {
+  forks.filter(([k]) => !/^x/.test(k)).forEach(([id, n]) => n.choices.filter(c => !alive(c)).forEach(c => {
     const st = fresh(); st.lamps = 1; st.node = id;
     Logic.choose(st, id, n, c.id, DEATHS, DEATHS[c.death].event);
     const cause = Logic.rescueCause(reload(st), id, n, DEATHS);
@@ -326,5 +326,18 @@ t('옛 저장본: 2차시 전이면 새 시대로, 세계 대전 도중이면 �
   const w = old(3, 1); w.flow = { era: 4, ids: ['4A', '4C'] }; w.relics[3] = { card: 'c_law', text: '' };
   Logic.fixEra(w, ERAS); assert.strictEqual(ERAS[w.eraIdx].id, 4); assert.strictEqual(Logic.prevEra(w, 4), 3); assert.ok(Logic.relicFor(w, 4));
   const again = reload(w); Logic.fixEra(again, ERAS); assert.strictEqual(again.eraIdx, w.eraIdx); assert.deepStrictEqual(plain(again.skip), plain(w.skip));
+});
+t('덤 사건: 도감 숫자와 칭호에 들지 않는다', () => {
+  const st = fresh(), x = Object.keys(DEATHS).filter(k => !DEATHS[k].era); assert.ok(x.length >= 8);
+  st.dex = x.slice(); const s = Logic.summary(st, ERAS, DEATHS); assert.strictEqual(s.dex, 0); assert.strictEqual(s.dexTotal, Object.keys(DEATHS).length - x.length);
+  st.dex = Object.keys(DEATHS).filter(k => DEATHS[k].kind === 'slip' && DEATHS[k].era); assert.ok(Logic.titles(st, DEATHS).includes('어긋난 죽음을 모두 본 사람'));
+});
+t('억울한 죽음: 겪은 것만 한 번씩, 담담한 죽음은 빼고, 안 죽었으면 비켜 간 길을 준다', () => {
+  const st = fresh(), id = slips[0], did = NODES[F].choices.find(c => c.id === id).death;
+  assert.deepStrictEqual(plain(Logic.unfairList(st, DEATHS, NODES)), []);
+  st.path = [{ node: F }]; let u = plain(Logic.unfairList(st, DEATHS, NODES)); assert.strictEqual(u.length, 1); assert.strictEqual(u[0].kind, 'close');
+  const calm = Object.keys(DEATHS).find(k => DEATHS[k].tone === 'calm' && DEATHS[k].era);
+  st.deathLog = [{ id: calm, node: F }, { id: did, node: F }, { id: did, node: F }];
+  u = plain(Logic.unfairList(st, DEATHS, NODES)); assert.deepStrictEqual(u, [{ kind: 'death', node: F, death: did }]);
 });
 console.log('통과 ' + n + '건');

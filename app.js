@@ -101,9 +101,9 @@ function show(key) {
   renderTop();
   window.scrollTo(0, 0);
 }
-function eraOf(id) { return ERAS.find(e => e.id === id); }
+function eraOf(id) { return id === 0 ? EXTRA_ERA : ERAS.find(e => e.id === id); }
 function eraNo(id) { return ERAS.findIndex(e => e.id === id) + 1; } // 몇 번째 시대인지. 시대 번호(id)는 순서와 다르다
-function curEra() { return ERAS[Math.min(G.eraIdx, ERAS.length - 1)]; }
+function curEra() { return exploreEvent && EVENTS[exploreEvent].extra ? EXTRA_ERA : ERAS[Math.min(G.eraIdx, ERAS.length - 1)]; }
 function lampText(n) { return "🏮".repeat(n) + "<span class='off'>" + "🏮".repeat(Math.max(0, Logic.LAMPS - n)) + "</span>"; }
 function renderTop() {
   const era = exploreEvent ? eraOf(EVENTS[exploreEvent].era) : curEra();
@@ -111,7 +111,7 @@ function renderTop() {
   $("tbLamps").innerHTML = G.explore ? "🧭 탐험 중" : lampText(G.lamps);
   $("tbHint").hidden = !Logic.relicFor(G, era.id) || !$("s5").hidden; // 남은 힌트(유품)가 있을 때만. 새로 고르는 화면에서는 숨긴다
   $("tbCardN").textContent = G.cards.length;
-  $("tbDexN").textContent = st.dex.length;
+  $("tbDexN").textContent = Logic.summary(st, ERAS, DEATHS).dex;
   renderMood();
   renderSound();
 }
@@ -271,7 +271,7 @@ function enterEra() {
   $("eraLocked").hidden = !locked;
   $("eraGo").hidden = locked;
   $("eraGo").textContent = fresh ? "이 시대에서 눈을 뜬다" : "이어서 건너기";
-  $("eraWait").hidden = !(locked && st.doneEvents.length);
+  $("eraWait").hidden = $("eraUnfair").hidden = !(locked && st.doneEvents.length);
   $("eraFinish").hidden = locked || !fresh || st.eraIdx < 2; // 두 시대를 건넌 뒤부터
   show("s2");
 }
@@ -946,6 +946,7 @@ function showReal() {
   $("realPage").textContent = "📖 교과서 " + ev.real.p + "쪽";
   $("realGuess").hidden = false;
   $("realShown").hidden = true;
+  $("realFinish").hidden = G.explore || st.eraIdx < 2; // 2차시(세 번째 시대부터)에는 사건이 끝날 때마다 마무리로 갈 수 있다
   show("sReal");
   if (skip()) openReal(); // 미리보기는 바로 펼친다
 }
@@ -1143,7 +1144,7 @@ async function submitAll() {
     choicesJson: JSON.stringify({
       app: "world", v: 1, sid: S.sid, name: S.name, ban: S.ban, charName: st.charName, mode: S.mode,
       path: st.path.map(p => ({ node: p.node, pick: p.pick })), deaths: st.deathLog.map(d => d.id), dex: st.dex,
-      lampsLost: st.lampsLost, rescues: st.rescues, relics: st.relics, relicUsed: st.relicUsed, keys: st.keys, asks: st.asks, run: S.run, essayEra: st.essayEra, essay: st.essay, early: !!st.early, eras: crossedEras().map(e => e.id), orders: orderLog(), mins: eraMinutes(), ts: new Date().toISOString()
+      lampsLost: st.lampsLost, rescues: st.rescues, relics: st.relics, relicUsed: st.relicUsed, keys: st.keys, asks: st.asks, run: S.run, essayEra: st.essayEra, essay: st.essay, early: !!st.early, eras: crossedEras().map(e => e.id), orders: orderLog(), unfair: st.unfair, extras: st.doneEvents.filter(e => EVENTS[e] && EVENTS[e].extra), mins: eraMinutes(), ts: new Date().toISOString()
     })
   };
   Object.assign(payload, FocusGuard.payload());
@@ -1191,12 +1192,42 @@ async function copyOut() {
   $("outMsg").textContent = !ok ? "복사가 안 됐어. 한 번 더 눌러 줘." : (st.submitted ? "복사했어. 필요한 곳에 붙여넣기 해." : "복사했어. 제출 버튼도 꼭 눌러 줘!");
 }
 
+/* ── 가장 억울한 죽음(1차시 끝, 반 전체가 까닭 맞히기): 고른 장면과 행동만 크게 보이고 까닭은 가린다 ── */
+let unfairList = [], unfairAt = null;
+function showUnfair() {
+  unfairList = Logic.unfairList(st, DEATHS, NODES);
+  unfairAt = null;
+  renderUnfair(); show("sUnfair");
+}
+function unNow(x) { return NODES[x.node].now || EVENTS[DEATHS[x.death].event].year; }
+function badChoice(x) { return NODES[x.node].choices.find(c => c.death === x.death); }
+function renderUnfair() {
+  const died = unfairList.length && unfairList[0].kind === "death";
+  $("unPick").hidden = !!unfairAt; $("unShow").hidden = !unfairAt;
+  if (!unfairAt) {
+    $("unTitle").textContent = died || !unfairList.length ? "💀 가장 억울한 죽음" : "😮 가장 아슬아슬했던 갈림길";
+    $("unNote").textContent = !unfairList.length ? "아직 고를 만한 갈림길이 없어." : died ? "네가 겪은 죽음에서 친구들에게 보여 줄 하나를 골라." : "한 번도 안 죽었네! 네가 고르지 않고 비켜 간 길 하나를 골라.";
+    const box = $("unList"); box.innerHTML = "";
+    unfairList.forEach((x, i) => box.appendChild(panelButton(i + 1, badChoice(x).t, unNow(x), () => { unfairAt = x; st.unfair = x; save(); renderUnfair(); window.scrollTo(0, 0); }, "show")));
+    return;
+  }
+  const d = DEATHS[unfairAt.death];
+  $("unImg").src = "scenes/" + d.event + ".webp";
+  $("unNow").textContent = "📅 " + unNow(unfairAt);
+  $("unRole").textContent = "나는 " + EVENTS[d.event].role + ".";
+  $("unAct").textContent = "«" + badChoice(unfairAt).t + "»";
+  $("unEnd").textContent = unfairAt.kind === "death" ? "이걸 골랐다가 죽었다. 왜일까?" : "이걸 골랐다면 죽었다. 왜일까?";
+  $("unWhy").hidden = true; $("unOpen").hidden = false;
+  $("unWhyT").textContent = d.why; $("unWhyP").textContent = "📖 교과서 " + d.p + "쪽";
+}
+function openUnfair() { $("unWhy").hidden = false; $("unOpen").hidden = true; $("unWhy").scrollIntoView({ behavior: noMotion() ? "auto" : "smooth", block: "nearest" }); }
+
 /* ── 자유 탐험(제출 뒤, 미리보기): 임시 상태로 움직여 제출 기록은 그대로다. 도감만 공유한다 ── */
 function renderExplore(from) {
   if (typeof from === "string") S.exploreFrom = from;
   const waiting = S.exploreFrom === "era"; // 다음 시대를 기다리는 동안에는 이미 건넌 사건만
-  $("exploreTitle").textContent = waiting ? "🧭 건넌 사건 다시 보기" : "🧭 자유 탐험";
-  $("exploreNote").textContent = waiting ? "기다리는 동안 안 골라 본 길을 골라 봐. 안 해도 괜찮아. 등불은 꺼지지 않고, 새로 겪은 죽음은 도감에 모여." : "등불 걱정 없이 어떤 사건이든 다시 해 봐. 제출한 기록은 그대로 있고, 새로 본 것만 도감에 더해져.";
+  $("exploreTitle").textContent = waiting ? "🗝️ 덤 사건" : "🧭 덤 사건과 자유 탐험";
+  $("exploreNote").textContent = waiting ? "본 이야기에는 없는 사건이야. 건넌 사건에서 안 골라 본 길을 골라 봐도 돼. 등불은 꺼지지 않아." : "등불 걱정 없이 어떤 사건이든 다시 해 봐. 제출한 기록은 그대로 있고, 새로 본 것만 도감에 더해져.";
   const box = $("exploreList"); box.innerHTML = "";
   if (S.preview && !waiting) {
     box.appendChild(el("h3", "", "연표 맞추기"));
@@ -1205,14 +1236,14 @@ function renderExplore(from) {
       b.appendChild(el("span", "ex-sub", "사건 " + [].concat(...ORDERS[n]).length + "개")); b.addEventListener("click", () => showOrder(Number(n), true)); box.appendChild(b);
     });
   }
-  ERAS.forEach(era => {
-    const evs = era.flow.filter(f => typeof f === "string" && (!waiting || st.doneEvents.includes(f)));
+  const drawer = Object.keys(EVENTS).filter(e => EVENTS[e].extra && (!waiting || EVENTS[e].extra === 1));
+  ERAS.reduce((a, era) => a.concat([[era, era.flow.filter(f => typeof f === "string" && (!waiting || st.doneEvents.includes(f)))]]), [[EXTRA_ERA, drawer]]).forEach(([era, evs]) => {
     if (!evs.length) return;
-    box.appendChild(el("h3", "", era.name));
+    box.appendChild(el("h3", "", era.id ? era.name : "🗝️ " + era.name));
     evs.forEach(eid => {
       const ev = EVENTS[eid], ds = Object.keys(DEATHS).filter(d => DEATHS[d].event === eid);
       const b = el("button", "btn ghost", ev.title); b.type = "button";
-      b.appendChild(el("span", "ex-sub", ev.year + " · 💀 겪은 죽음 " + ds.filter(d => st.dex.includes(d)).length + "/" + ds.length));
+      b.appendChild(el("span", "ex-sub", ev.year + (ev.extra && st.doneEvents.includes(eid) ? " · ✅ 해 봤어" : "") + " · 💀 겪은 죽음 " + ds.filter(d => st.dex.includes(d)).length + "/" + ds.length));
       b.addEventListener("click", () => startExploreRun(eid));
       box.appendChild(b);
     });
@@ -1227,7 +1258,7 @@ function leaveExplore() {
 }
 function startExploreRun(eid) {
   G = Logic.newState(); G.explore = true; G.dex = st.dex; G.charName = st.charName;
-  G.eraIdx = eraNo(EVENTS[eid].era) - 1;
+  G.eraIdx = Math.max(0, eraNo(EVENTS[eid].era) - 1);
   exploreEvent = eid;
   nextExploreAsk(eid);
   G.node = EVENTS[eid].start;
@@ -1298,12 +1329,14 @@ function openCards() {
   });
 }
 function openDex() {
-  const all = Object.keys(DEATHS);
-  openSheet("💀 도감 " + st.dex.length + " / " + all.length, b => {
+  const all = Object.keys(DEATHS), sum = Logic.summary(st, ERAS, DEATHS);
+  openSheet("💀 도감 " + sum.dex + " / " + sum.dexTotal, b => {
     b.appendChild(el("p", "note", "도감은 네가 겪은 죽음을 모은 곳이야. 지나간 사건의 칸에는 단서가 보여. 제출하면 자유 탐험에서 빈칸을 채울 수 있어."));
-    ERAS.forEach(era => {
+    ERAS.concat(EXTRA_ERA).forEach(era => {
+      const mine = all.filter(k => DEATHS[k].era === era.id && (era.id || st.dex.includes(k) || st.doneEvents.includes(DEATHS[k].event))); // 덤은 해 본 것만
+      if (!mine.length) return;
       b.appendChild(el("h3", "dex-era", era.name));
-      all.filter(k => DEATHS[k].era === era.id).forEach(k => {
+      mine.forEach(k => {
         const d = DEATHS[k], seen = st.dex.includes(k), passed = st.doneEvents.includes(d.event);
         const row = el("div", "dex " + d.kind + (seen ? " seen" : ""));
         row.appendChild(el("b", "", seen ? (d.kind === "memory" ? "🕯 " : d.tone === "calm" ? "📝 " : "💀 ") + d.title : "??? "));
@@ -1351,6 +1384,11 @@ function init() {
   $("s1Next").addEventListener("click", makeChar);
   $("eraGo").addEventListener("click", () => { runStep(); });
   $("eraWait").addEventListener("click", () => renderExplore("era"));
+  $("eraUnfair").addEventListener("click", showUnfair);
+  $("unOpen").addEventListener("click", openUnfair);
+  $("unOther").addEventListener("click", () => { unfairAt = null; renderUnfair(); window.scrollTo(0, 0); });
+  $("unBack").addEventListener("click", enterEra);
+  $("unBack2").addEventListener("click", enterEra);
   $("eraFinish").addEventListener("click", () => askFinish());
   $("keepGoing").addEventListener("click", keepGoing);
   $("toWrite").addEventListener("click", () => $("endWrite").scrollIntoView({ behavior: noMotion() ? "auto" : "smooth", block: "start" }));
