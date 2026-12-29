@@ -276,12 +276,12 @@ function enterEra() {
   show("s2");
 }
 /* 시간이 모자랄 때: 건넌 시대까지만 가지고 마무리로 간다. 제출 전이면 돌아와 이어 갈 수 있다 */
-function askFinish() {
+function askFinish(go) {
   openSheet("여기까지 하고 마무리할까?", b => {
     b.appendChild(el("p", "", "건넌 시대 " + crossedEras().length + "개로 마무리해. 제출하기 전이면 다시 돌아와서 이어 갈 수 있어."));
     const row = el("div", "row");
     const yes = el("button", "btn", "마무리하러 가기"); yes.type = "button"; yes.id = "finishYes";
-    yes.addEventListener("click", () => { $("sheet").hidden = true; st.early = true; goEnding(); });
+    yes.addEventListener("click", () => { $("sheet").hidden = true; if (go) { go(); return; } st.early = true; goEnding(); });
     const no = el("button", "btn ghost", "계속 건너기"); no.type = "button";
     no.addEventListener("click", () => { $("sheet").hidden = true; });
     row.appendChild(yes); row.appendChild(no); b.appendChild(row);
@@ -319,7 +319,7 @@ function orderCard(eid, n, fixed) {
   const im = document.createElement("img"); im.src = "scenes/" + eid + ".webp"; im.alt = ""; im.draggable = false;
   b.appendChild(im);
   const t = el("span", "o-t"); t.appendChild(el("b", "", CHRON[eid].t));
-  if (fixed && orderRight()) t.appendChild(el("span", "o-year", EVENTS[eid].year.split(" · ")[0])); // 다 맞으면 때가 나타난다
+  if (fixed && orderRight()) t.appendChild(el("span", "o-year", CHRON[eid].y || EVENTS[eid].year.split(" · ")[0])); // 다 맞으면 때가 나타난다
   else if (!fixed || eid === orderHelped) t.appendChild(el("span", "o-d", CHRON[eid].d));
   b.appendChild(t);
   if (fixed) { b.disabled = true; b.classList.add("right"); if (orderRight()) b.style.animationDelay = n * 120 + "ms"; return b; }
@@ -956,11 +956,12 @@ function openReal() {
   document.querySelectorAll("#realBody .real-line").forEach((p, i) => setTimeout(() => p.classList.add("show"), noMotion() ? 0 : 80 + i * 160));
   if (window.innerWidth < 900) $("realShown").scrollIntoView({ behavior: noMotion() ? "auto" : "smooth", block: "nearest" });
 }
-function leaveReal() {
+function leaveReal(finish) {
   const done = curEventId();
   if (!st.doneEvents.includes(done)) st.doneEvents.push(done);
   if (G.explore) { exitExploreRun(); return; }
   st.stepIdx += 1; st.node = null; save();
+  if (finish === true) { st.early = true; goEnding(); return; }
   runStep();
 }
 
@@ -1350,7 +1351,7 @@ function init() {
   $("s1Next").addEventListener("click", makeChar);
   $("eraGo").addEventListener("click", () => { runStep(); });
   $("eraWait").addEventListener("click", () => renderExplore("era"));
-  $("eraFinish").addEventListener("click", askFinish);
+  $("eraFinish").addEventListener("click", () => askFinish());
   $("keepGoing").addEventListener("click", keepGoing);
   $("toWrite").addEventListener("click", () => $("endWrite").scrollIntoView({ behavior: noMotion() ? "auto" : "smooth", block: "start" }));
   $("orderCheck").addEventListener("click", checkOrder);
@@ -1368,7 +1369,8 @@ function init() {
   $("rescueBack").addEventListener("click", () => rescueStep(false));
   $("rescueBtn").addEventListener("click", doRescue);
   $("restartBtn").addEventListener("click", doRestart);
-  $("realNext").addEventListener("click", leaveReal);
+  $("realNext").addEventListener("click", () => leaveReal());
+  $("realFinish").addEventListener("click", () => askFinish(() => leaveReal(true)));
   $("realOpen").addEventListener("click", openReal);
   $("tbSound").addEventListener("click", () => { Sound.toggle(); renderSound(); });
   $("esHintBtn").addEventListener("click", () => { $("esHint").hidden = !$("esHint").hidden; });

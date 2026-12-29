@@ -88,7 +88,7 @@ t('심판: 틀린 카드는 등불 꺼짐·다시 못 냄, 안 가진 카드는 
 });
 t('🔑 길: 사료가 없으면 막히고, 있으면 건너가며 기록이 남는다', () => {
   const keyed = forks.filter(([, f]) => f.choices.some(c => c.need));
-  assert.strictEqual(keyed.length, 9); // 아편 전쟁 +1
+  assert.strictEqual(keyed.length, 11); // 새 시대 사건마다 하나
   keyed.forEach(([id, f]) => {
     const c = f.choices.find(x => x.need), st = fresh(); st.node = id;
     assert.strictEqual(Logic.choose(st, id, f, c.id, DEATHS, '1B').type, 'blocked');
@@ -203,17 +203,15 @@ t('자유 탐험: 등불이 줄지 않고 지나온 길도 안 바뀐다', () =>
   Logic.choose(st, F, NODES[F], 'beg', DEATHS, '1A'); Logic.choose(st, F, NODES[F], 'rise', DEATHS, '1A');
   assert.strictEqual(st.lamps, 3); assert.strictEqual(st.path.length, 0);
 });
-/* 사건 세 개가 다 찬 시대만 본다(만드는 중인 시대는 verify.mjs [3]이 잡는다) */
-const FULL = ERAS.filter(e => e.flow.filter(x => typeof x === 'string').length === 3);
 t('길이 조절: mode 1·2·3은 시대당 사건 1·2·3개, 끝은 늘 유품', () => {
-  FULL.forEach(e => [1, 2, 3].forEach(m => {
+  ERAS.forEach(e => [1, 2, 3].forEach(m => {
     const f = Logic.flowOf(e, EVENTS, m, '20401#0');
     assert.strictEqual(f.filter(x => typeof x === 'string').length, m, e.name); assert.ok(f[f.length - 1].relic);
   }));
 });
 const sids = []; for (let b = 1; b <= 4; b++) for (let i = 1; i <= 28; i++) sids.push('2' + String(b).padStart(2, '0') + String(i).padStart(2, '0'));
 t('사건 뽑기: mode 1은 반마다 세 사건이 모두 나오고, mode 2는 «기본»이 늘 있고 나머지 둘이 갈린다', () => {
-  FULL.forEach(e => {
+  ERAS.forEach(e => {
     for (let b = 1; b <= 4; b++) {
       const one = {}, two = {};
       sids.filter(s => s[2] === String(b)).forEach(s => {
