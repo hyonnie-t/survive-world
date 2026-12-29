@@ -151,7 +151,7 @@ t('구출: 같은 반 다른 학생만, 등불 1개와 못 본 카드 1장', () 
   const c = Logic.rescue(st, '20501', '1a_look', NODES['1a_look']);
   assert.strictEqual(st.lamps, 1); assert.ok(c && c !== 'c_law' && st.cards.includes(c));
 });
-t('구출 문제: 모든 어긋난 길·틀린 사료에서 까닭을 찾고 문제가 나온다', () => {
+t('구출 문제: 모든 어긋난 길·틀린 사료에서 이유를 찾고 문제가 나온다', () => {
   forks.filter(([k]) => !/^x/.test(k)).forEach(([id, n]) => n.choices.filter(c => !alive(c)).forEach(c => {
     const st = fresh(); st.lamps = 1; st.node = id;
     Logic.choose(st, id, n, c.id, DEATHS, DEATHS[c.death].event);
@@ -291,12 +291,12 @@ t('새 어긋난 길: 사건마다 어긋난 길이 2개 이상이고 🔑 길�
   Object.keys(EVENTS).forEach(eid => assert.ok(Object.values(DEATHS).filter(d => d.event === eid && d.kind === 'slip').length >= 2, eid));
 });
 const plain = x => JSON.parse(JSON.stringify(x));
-t('연표: 묶음 순서가 실제 일어난 순서이고, 같은 묶음의 모든 짝에 까닭이 있다', () => {
+t('연표: 묶음 순서가 실제 일어난 순서이고, 같은 묶음의 모든 짝에 이유가 있다', () => {
   Object.values(ORDERS).forEach(sets => {
     const all = [].concat(...sets);
     all.forEach((e, i) => { assert.ok(EVENTS[e] && CHRON[e], e); if (i) assert.ok(CHRON[all[i - 1]].at[1] < CHRON[e].at[0], all[i - 1] + ' ' + e); });
     sets.forEach(s => s.forEach((a, i) => s.slice(i + 1).forEach(b => assert.ok(WHY[a + '>' + b], a + '>' + b))));
-    // 사건을 적게 하거나 일찍 마무리하면 다른 묶음끼리 섞인다. 같은 시대 짝은 «겪은 차례» 안내가 도움이 안 되니 까닭이 꼭 있어야 한다
+    // 사건을 적게 하거나 일찍 마무리하면 다른 묶음끼리 섞인다. 같은 시대 짝은 «겪은 차례» 안내가 도움이 안 되니 이유가 꼭 있어야 한다
     all.forEach((a, i) => all.slice(i + 1).forEach(b => { if (EVENTS[a].era === EVENTS[b].era) assert.ok(WHY[a + '>' + b], '같은 시대 ' + a + '>' + b); }));
   });
   Object.entries(CHRON).forEach(([e, c]) => assert.ok(!/\d{3,}|세기/.test(c.t + c.d), e + ' 카드에 때가 보임'));

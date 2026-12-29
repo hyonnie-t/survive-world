@@ -167,7 +167,7 @@ function newClientId() {
   for (let i = 0; i < 3; i++) s += Math.floor(submitRand() * 4294967296).toString(36);
   return s;
 }
-/* 0 이상 1 미만 무작위. Math.random을 안 쓰는 까닭: 일부 앱(survive-eras)의 검사기가 app.js 안 Math.random을 막는다(게임 판정은 학번으로만). */
+/* 0 이상 1 미만 무작위. Math.random을 안 쓰는 이유: 일부 앱(survive-eras)의 검사기가 app.js 안 Math.random을 막는다(게임 판정은 학번으로만). */
 function submitRand() {
   try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; } catch (e) { return (Date.now() % 1000) / 1000; }
 }
@@ -862,7 +862,7 @@ function trialNone(n) {
 }
 
 /* ── 구출 ── */
-/* 두 단계(2026-12-28, 효니 «그냥 대강 학번만 입력하고 넘어가»): ① 내가 까닭을 말로 설명 → ② 친구가 문제를 풀어 맞혀야 등불이 켜진다 */
+/* 두 단계(2026-12-28, 효니 «그냥 대강 학번만 입력하고 넘어가»): ① 내가 이유를 말로 설명 → ② 친구가 문제를 풀어 맞혀야 등불이 켜진다 */
 function showRescue(id) {
   const ev = EVENTS[curEventId()], n = nodeOf(id), cause = Logic.rescueCause(G, id, n, DEATHS);
   S.rescue = { id, n, cause, quiz: null, pick: "", miss: 0 };
@@ -1091,7 +1091,7 @@ function showEssayQ() {
   era.essay.opts.forEach(op => { const d = el("div", "es-opt"); d.appendChild(el("b", "", op.t)); d.appendChild(el("span", "", op.d)); o.appendChild(d); });
   $("esHint").textContent = era.essay.hint + " (교과서 " + era.essay.pages + "쪽)"; $("esHint").hidden = true;
 }
-/* 끝나고 틀린 것만 복기(벤치마크 2차): 어긋난 죽음·심판에서 틀린 사료와 그 까닭·쪽수. 카드가 보이는 순간 한 장씩 떠오름 */
+/* 끝나고 틀린 것만 복기(벤치마크 2차): 어긋난 죽음·심판에서 틀린 사료와 그 이유·쪽수. 카드가 보이는 순간 한 장씩 떠오름 */
 function renderReview() {
   const items = Logic.reviewList(st, DEATHS, CARDS, NODES, ASKS);
   const box = $("reviewList"); box.innerHTML = "";
@@ -1131,7 +1131,7 @@ async function submitAll() {
   st.essay = $("endText").value.trim();
   if (S.write && !skip()) {
     if (!st.essayEra) { $("s6Err").textContent = "글로 쓸 시대를 하나 골라 줘."; return; }
-    if (countChars(st.essay) < CONFIG.ESSAY_MIN) { $("s6Err").textContent = "최소 " + CONFIG.ESSAY_MIN + "자는 써 줘. 고른 쪽과 그 까닭이면 돼."; return; }
+    if (countChars(st.essay) < CONFIG.ESSAY_MIN) { $("s6Err").textContent = "최소 " + CONFIG.ESSAY_MIN + "자는 써 줘. 고른 쪽과 그 이유면 돼."; return; }
   }
   $("s6Err").textContent = "";
   S.sending = true; $("submitBtn").disabled = true; $("submitBtn").textContent = "보내는 중…";
@@ -1194,7 +1194,7 @@ async function copyOut() {
   $("outMsg").textContent = !ok ? "복사가 안 됐어. 한 번 더 눌러 줘." : (st.submitted ? "복사했어. 필요한 곳에 붙여넣기 해." : "복사했어. 제출 버튼도 꼭 눌러 줘!");
 }
 
-/* ── 가장 억울한 죽음(1차시 끝, 반 전체가 까닭 맞히기): 고른 장면과 행동만 크게 보이고 까닭은 가린다 ── */
+/* ── 가장 억울한 죽음(1차시 끝, 반 전체가 이유 맞히기): 고른 장면과 행동만 크게 보이고 이유는 가린다 ── */
 let unfairList = [], unfairAt = null;
 function showUnfair() {
   unfairList = Logic.unfairList(st, DEATHS, NODES);
